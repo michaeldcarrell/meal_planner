@@ -997,6 +997,25 @@ class HouseholdTests(TestCase):
         self.assertEqual(len(results['Home']['meals']), 5)
         self.assertEqual(len(mail.outbox), 2)
 
+    def test_members_rename_their_households_from_settings(self, *_):
+        self.switch(self.home)
+        page = self.client.get('/settings/')
+        self.assertContains(page, f'action="/households/{self.home.pk}/rename/"')
+        self.assertContains(page, f'action="/households/{self.cabin.pk}/rename/"')  # their other household too
+        response = self.client.post(f'/households/{self.cabin.pk}/rename/', {'name': '  Lake   cabin '})
+        self.assertRedirects(response, '/settings/#household', fetch_redirect_response=False)
+        self.cabin.refresh_from_db()
+        self.assertEqual(self.cabin.name, 'Lake cabin')
+        self.assertContains(self.client.get(f'/plan/{SUNDAY}/'), 'Lake cabin')  # the header switcher lists it
+        for bad in ('', '   ', 'x' * 101):
+            self.client.post(f'/households/{self.cabin.pk}/rename/', {'name': bad})
+            self.cabin.refresh_from_db()
+            self.assertEqual(self.cabin.name, 'Lake cabin')
+        stranger = make_household('Neighbors', 'friend@example.com')
+        self.assertEqual(self.client.post(f'/households/{stranger.pk}/rename/', {'name': 'Mine'}).status_code, 404)
+        stranger.refresh_from_db()
+        self.assertEqual(stranger.name, 'Neighbors')
+
     @mock.patch('meals.kroger.exchange_code')
     @mock.patch('meals.kroger.authorize_url', return_value='https://kroger.example/authorize')
     def test_kroger_connects_to_the_household_it_was_started_from(self, authorize, exchange, *_):

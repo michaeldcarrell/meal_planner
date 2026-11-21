@@ -665,6 +665,21 @@ class SwitchHousehold(HouseholdMixin, View):
         return redirect('index')
 
 
+class RenameHousehold(HouseholdMixin, View):
+    """Any member can rename a household they're in (from the Settings page)."""
+    def post(self, request, pk):
+        household = get_object_or_404(request.member.households.all(), pk=pk)
+        name = ' '.join(request.POST.get('name', '').split())
+        if not name or len(name) > Household._meta.get_field('name').max_length:
+            messages.error(request, 'Household names need 1 to 100 characters.')
+        elif name != household.name:
+            old = household.name
+            household.name = name
+            household.save(update_fields=['name'])
+            messages.success(request, f'Renamed {old} to {name}.')
+        return redirect('/settings/#household')
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 class InternalGenerateWeek(View):
     """Called by the Airflow DAG every Sunday: build this week's plan for every household and email it.

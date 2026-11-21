@@ -4,7 +4,7 @@ Django 6 app (Google login via allauth, gated by the `AllowedUser` table) that p
 
 ## Households
 
-Everything is per `Household`: `HouseholdSettings` and `KrogerAuth` (one each, `HouseholdSettings.load(household)`), `MealPlan`, the `Recipe` library (so ratings, swaps, archive and photos too) and remembered `GroceryProduct` UPCs. People are `AllowedUser`s linked by `Membership` (which holds `receives_plan_email`); `MemberPreferences` (loves/dislikes) stay per person and the planner applies those of the household's members. `AllowedUser.active_household` is the one they're looking at, switched from the header (`SwitchHousehold`); `current_household()` falls back to their first, or creates one for someone in none.
+Everything is per `Household`: `HouseholdSettings` and `KrogerAuth` (one each, `HouseholdSettings.load(household)`), `MealPlan`, the `Recipe` library (so ratings, swaps, archive and photos too) and remembered `GroceryProduct` UPCs. People are `AllowedUser`s linked by `Membership` (which holds `receives_plan_email`); `MemberPreferences` (loves/dislikes) stay per person and the planner applies those of the household's members. `AllowedUser.active_household` is the one they're looking at, switched from the header (`SwitchHousehold`); `current_household()` falls back to their first, or creates one for someone in none. Any member can rename any household they're in from the Settings page (`RenameHousehold`); adding members is still /admin/ only.
 
 - Every view uses `views.HouseholdMixin`, which sets `request.member` and `request.household`; look objects up through `_meal_or_404` / `_recipe_or_404` / `_plan_or_404`, never a bare `get_object_or_404`, so nobody reaches another household's data. With `follow=True` (meal and recipe pages, reached from calendar events) a meal in another of their households switches them to it; email links carry `?household=<id>` for the same reason.
 - `services.generate_week(household, ...)`, `planner.choose_week(household, ...)` and `planner.resolve_recipe(household, ...)` take the household; the rest get it from the plan or meal.
@@ -32,3 +32,23 @@ Everything is per `Household`: `HouseholdSettings` and `KrogerAuth` (one each, `
 - Tests (`SECRET_KEY=dev python manage.py test meals`) run on SQLite with Claude/Calendar/Kroger mocked. `PlannerRequestTests` goes through the real SDK request/parse path using an httpx2 MockTransport.
 - Production must run on Postgres (`DB_HOST` set). With `DEBUG` off and no `DB_HOST`, settings raise `ImproperlyConfigured` rather than fall back to SQLite, because a SQLite file inside the container is wiped on every redeploy (that wiped `AllowedUser` and every plan twice). Tests and `DEBUG=1` still use SQLite.
 - Never commit `.env*` or `secrets/`.
+
+## Local development
+
+Local dev runs against `meal_planner_dev` (a scrubbed copy of `meal_planner`), never production.
+Process: `../DEV_ENVIRONMENT.md` and the `local-dev` skill. Schema changes are
+**Django migrations**, applied to dev first, then prod.
+
+```bash
+~/apps/dev_tools/devrun meal_planner runserver        # http://127.0.0.1:8106  (user runs; uses .env.dev)
+~/apps/dev_tools/devrun meal_planner migrate
+~/apps/dev_tools/migration-status meal_planner        # files vs. applied on dev and prod (read-only)
+~/apps/dev_tools/schema-diff meal_planner             # prod vs dev structure (read-only)
+```
+
+Production migrates on container start. In dev, `.env.dev` sends email to the
+console and uses Kroger's sandbox, and the dev copy has the household's
+calendar id, calendar event ids and Kroger tokens blanked
+(`dev_tools/overrides/meal_planner.env`, `dev_tools/scrub/meal_planner.sql`). To
+test calendar sync, set a throwaway calendar in the dev app's settings. Any new
+outside call needs a matching dev override or scrub step.

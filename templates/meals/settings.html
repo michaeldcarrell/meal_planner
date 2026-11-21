@@ -13,11 +13,27 @@
         Everyone here shares one menu: the week's plan, recipes and ratings, preferences, store and calendar.
         {% if my_households|length > 1 %}Switch households from the menu at the top.{% endif %}
     </p>
+    <form method="post" action="{% url 'rename_household' current_household.pk %}" class="mb-3">{% csrf_token %}
+        <label class="form-label small fw-semibold" for="household-name-{{ current_household.pk }}">Name</label>
+        <div class="d-flex gap-2">
+            <input id="household-name-{{ current_household.pk }}" name="name" class="form-control" value="{{ current_household.name }}" maxlength="100" required autocomplete="off">
+            <button type="submit" class="btn btn-outline-secondary flex-none">Rename</button>
+        </div>
+    </form>
     <dl class="detail-list mb-0">
         {% for m in members %}
         <div><dt>{{ m.member.name|default:m.member.email }}</dt><dd>{% if m.receives_plan_email %}Gets the weekly email{% else %}No weekly email{% endif %}</dd></div>
         {% endfor %}
     </dl>
+    {% if my_households|length > 1 %}
+    <h3 class="eyebrow mt-4 mb-2">Your other households</h3>
+    {% for h in my_households %}{% if h.pk != current_household.pk %}
+    <form method="post" action="{% url 'rename_household' h.pk %}" class="d-flex gap-2 mb-2">{% csrf_token %}
+        <input name="name" class="form-control" value="{{ h.name }}" maxlength="100" required autocomplete="off" aria-label="Name of {{ h.name }}">
+        <button type="submit" class="btn btn-outline-secondary flex-none">Rename</button>
+    </form>
+    {% endif %}{% endfor %}
+    {% endif %}
 </section>
 
 <a href="{% url 'preferences' %}" class="list-row mt-3">
