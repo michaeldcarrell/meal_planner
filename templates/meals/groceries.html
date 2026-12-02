@@ -51,7 +51,7 @@
                 </span>
             </span>
             {% if item.in_pantry or not item.pantry_staple %}
-            <button type="submit" class="btn btn-quiet btn-sm flex-none ms-auto pantry-toggle"
+            <button type="submit" class="btn btn-outline-secondary btn-sm flex-none ms-auto pantry-toggle"
                     formaction="{% url 'grocery_pantry' plan.week_start|date:'Y-m-d' %}{% if selected %}?meal={{ selected.pk }}{% endif %}"
                     name="{% if item.in_pantry %}remove_from_pantry{% else %}add_to_pantry{% endif %}" value="{{ item.grocery_item }}"
                     aria-label="{% if item.in_pantry %}Take {{ item.grocery_item }} off your pantry list{% else %}Mark {{ item.grocery_item }} as in your pantry{% endif %}">{% if item.in_pantry %}Not in pantry{% else %}In pantry{% endif %}</button>
