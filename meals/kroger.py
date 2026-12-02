@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 USER_SCOPES = 'cart.basic:write product.compact profile.compact'
 TIMEOUT = 20
+# Where people check out; on phones with the King Soopers app installed it opens there.
+CART_URL = 'https://www.kingsoopers.com/cart'
 
 
 class KrogerNotConnected(Exception):

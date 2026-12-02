@@ -442,6 +442,7 @@ class Groceries(HouseholdMixin, View):
             'selected': selected,
             'show_meal_types': any(m.meal_type != 'dinner' for m in meals),
             'kroger_connected': kroger.is_connected(request.household),
+            'kroger_cart_url': kroger.CART_URL,
             'store_set': bool(HouseholdSettings.load(request.household).kroger_location_id),
             'last_push': plan.cart_pushes.order_by('-created_at').first(),
         })
@@ -467,6 +468,29 @@ class Groceries(HouseholdMixin, View):
             logger.exception('push_to_cart failed')
             messages.error(request, f'Could not fill the cart: {e}')
         return redirect(back)
+
+
+class GroceryPantry(HouseholdMixin, View):
+    """Mark a grocery item as kept in the pantry (or not), for every week. The grocery page calls it with
+    fetch so the other rows keep their checks; without JavaScript it's a normal post and redirect."""
+    def post(self, request, week_start):
+        plan = _plan_or_404(request, week_start)
+        # The row's button: add_to_pantry=<item> or remove_from_pantry=<item>.
+        in_pantry = 'add_to_pantry' in request.POST
+        name = request.POST.get('add_to_pantry') or request.POST.get('remove_from_pantry') or ''
+        try:
+            item = services.set_in_pantry(request.household, name, in_pantry)
+        except ValueError as e:
+            if request.headers.get('Accept') == 'application/json':
+                return JsonResponse({'error': str(e)}, status=400)
+            messages.error(request, str(e))
+            item = None
+        if request.headers.get('Accept') == 'application/json':
+            return JsonResponse({'grocery_item': item, 'in_pantry': in_pantry})
+        if item:
+            messages.success(request, f"{item.capitalize()} {'marked as in your pantry' if in_pantry else 'taken off your pantry list'}.")
+        selected = _meal_filter(request, plan)
+        return redirect(f"/plan/{week_start}/groceries/{f'?meal={selected.pk}' if selected else ''}")
 
 
 class CurrentGroceries(HouseholdMixin, View):

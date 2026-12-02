@@ -59,6 +59,36 @@ if (cartCount) {
     update();
 }
 
+// Grocery list: "In pantry" / "Not in pantry" saves for every week without reloading, so the other
+// rows keep the checks you've changed. Without JavaScript the button posts and the page reloads.
+document.querySelectorAll('.pantry-toggle').forEach(btn => btn.addEventListener('click', async event => {
+    event.preventDefault();
+    const row = btn.closest('.check-row');
+    const adding = btn.name === 'add_to_pantry';
+    const body = new FormData();
+    body.append('csrfmiddlewaretoken', btn.form.querySelector('[name=csrfmiddlewaretoken]').value);
+    body.append(btn.name, btn.value);
+    btn.disabled = true;
+    try {
+        const res = await fetch(btn.formAction, {method: 'POST', body, headers: {Accept: 'application/json'}});
+        if (!res.ok) throw new Error(res.status);
+    } catch {
+        btn.disabled = false;
+        return btn.form.requestSubmit(btn);  // fall back to the full post, which shows the error
+    }
+    btn.disabled = false;
+    btn.name = adding ? 'remove_from_pantry' : 'add_to_pantry';
+    btn.textContent = adding ? 'Not in pantry' : 'In pantry';
+    btn.setAttribute('aria-label', adding ? `Take ${btn.value} off your pantry list` : `Mark ${btn.value} as in your pantry`);
+    row.dataset.pantry = adding ? '1' : '';
+    row.querySelector('.pantry-tag').hidden = !adding;
+    const box = row.querySelector('input[name="item"]');
+    box.checked = !adding && !row.dataset.ordered;
+    box.dispatchEvent(new Event('change'));
+    const toBuy = document.getElementById('to-buy');
+    if (toBuy) toBuy.textContent = document.querySelectorAll('.check-row[data-pantry=""][data-ordered=""]').length;
+}));
+
 // Recipe list filter.
 const recipeFilter = document.getElementById('recipe-filter');
 if (recipeFilter) {

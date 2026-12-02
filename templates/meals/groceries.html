@@ -6,7 +6,7 @@
     Week of {{ plan.week_start|date:"M j" }}
 </a>
 <h1 class="page-title">Groceries</h1>
-<p class="page-subtitle">Uncheck anything you already have. Checked items go to your King Soopers cart (1 each, pickup), then adjust quantities and check out in the King Soopers app. Items already in the cart are marked Ordered and left unchecked.</p>
+<p class="page-subtitle">Uncheck anything you already have, or tap In pantry for things you always keep so they stay unchecked every week. Checked items go to your King Soopers cart (1 each, pickup), then adjust quantities and check out in the King Soopers app. Items already in the cart are marked Ordered and left unchecked.</p>
 
 {% if meals %}
 <nav class="meal-filter mt-3" aria-label="Filter by meal">
@@ -37,36 +37,45 @@
     <section class="section mt-3">
         <div class="section-header">
             <h2>{% if selected %}{{ selected.recipe.name }}{% else %}Shopping list{% endif %}</h2>
-            <span class="list-row-meta num">{{ to_buy }} to buy · {{ items|length }} items</span>
+            <span class="list-row-meta num"><span id="to-buy">{{ to_buy }}</span> to buy · {{ items|length }} items</span>
         </div>
         {% for item in items %}
-        <label class="check-row{% if item.ordered %} is-ordered{% endif %}">
+        <label class="check-row{% if item.ordered %} is-ordered{% endif %}" data-ordered="{{ item.ordered|yesno:'1,' }}" data-pantry="{{ item.pantry_staple|yesno:'1,' }}">
             <input class="form-check-input" type="checkbox" name="item" value="{{ item.grocery_item }}" {% if not item.pantry_staple and not item.ordered %}checked{% endif %}>
             <span class="min-w-0">
-                <span class="list-row-name d-block">{{ item.grocery_item }}{% if item.ordered %} <span class="tag text-like ms-1">Ordered</span>{% endif %}{% if item.pantry_staple %} <span class="tag ms-1">Pantry</span>{% endif %}</span>
+                <span class="list-row-name d-block">{{ item.grocery_item }}{% if item.ordered %} <span class="tag text-like ms-1">Ordered</span>{% endif %} <span class="tag ms-1 pantry-tag" {% if not item.pantry_staple %}hidden{% endif %}>Pantry</span></span>
                 <span class="grocery-uses">
                     {% for use in item.uses %}
                     <span class="grocery-use"><span class="meal-badge{% if selected.pk == use.meal.pk %} is-selected{% endif %}" title="{{ use.meal.date|date:'l' }} {{ use.meal.get_meal_type_display|lower }}: {{ use.meal.recipe.name }}"><span class="meal-badge-day">{{ use.meal.date|date:"D" }}</span><span class="chip-name">{{ use.meal.recipe.name }}</span></span>{% if use.quantity %} <span class="num">{{ use.quantity }}</span>{% endif %}</span>
                     {% endfor %}
                 </span>
             </span>
+            {% if item.in_pantry or not item.pantry_staple %}
+            <button type="submit" class="btn btn-quiet btn-sm flex-none ms-auto pantry-toggle"
+                    formaction="{% url 'grocery_pantry' plan.week_start|date:'Y-m-d' %}{% if selected %}?meal={{ selected.pk }}{% endif %}"
+                    name="{% if item.in_pantry %}remove_from_pantry{% else %}add_to_pantry{% endif %}" value="{{ item.grocery_item }}"
+                    aria-label="{% if item.in_pantry %}Take {{ item.grocery_item }} off your pantry list{% else %}Mark {{ item.grocery_item }} as in your pantry{% endif %}">{% if item.in_pantry %}Not in pantry{% else %}In pantry{% endif %}</button>
+            {% endif %}
         </label>
         {% empty %}
         <p class="note mt-3">{% if selected %}No ingredients for this meal.{% else %}No ingredients on this week's plan.{% endif %}</p>
         {% endfor %}
     </section>
     {% if items %}
-    <div class="sticky-action">
-        <button type="submit" class="btn btn-primary w-100" {% if not kroger_connected or not store_set %}disabled{% endif %}>
+    <div class="sticky-action d-flex gap-2">
+        <button type="submit" class="btn btn-primary flex-grow-1" {% if not kroger_connected or not store_set %}disabled{% endif %}>
             Add <span id="cart-count" class="num">{{ items|length }}</span> to King Soopers cart
         </button>
+        {% if kroger_connected %}
+        <a class="btn btn-outline-secondary flex-none" href="{{ kroger_cart_url }}" target="_blank" rel="noopener">View cart</a>
+        {% endif %}
     </div>
     {% endif %}
 </form>
 
 {% if last_push %}
 <section class="section">
-    <div class="section-header"><h2>Last cart fill</h2><span class="list-row-meta">{{ last_push.created_at|date:"M j, g:i a" }}</span></div>
+    <div class="section-header"><h2>Last cart fill</h2><span class="list-row-meta">{{ last_push.created_at|date:"M j, g:i a" }} · <a href="{{ kroger_cart_url }}" target="_blank" rel="noopener">View cart</a></span></div>
     {% for r in last_push.results %}
     <div class="list-row">
         <div class="min-w-0">

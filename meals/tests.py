@@ -343,7 +343,8 @@ class PlanServiceTests(TestCase):
 
         page = self.client.get(url).content.decode()
         self.assertIn('<span class="chip-name">Tacos</span>', page)  # filter chip and badges
-        self.assertIn('3 to buy · 4 items', page)
+        self.assertIn('3</span> to buy · 4 items', page)
+        self.assertIn('href="https://www.kingsoopers.com/cart"', page)
         filtered = self.client.get(url, {'meal': tacos.pk}).content.decode()
         self.assertIn('value="black beans"', filtered)
         self.assertNotIn('value="rice"', filtered)
@@ -360,7 +361,7 @@ class PlanServiceTests(TestCase):
         self.assertIn('value="rice" checked', page)
         self.assertNotIn('value="black beans" checked', page)  # ordered items are left unchecked...
         self.assertLess(page.index('value="rice"'), page.index('value="black beans"'))  # ...and listed after
-        self.assertIn('1 to buy · 4 items', page)
+        self.assertIn('1</span> to buy · 4 items', page)
         self.assertEqual(self.client.get(f'/plan/{SUNDAY}/').content.decode().count('tag text-like">Ordered'), 1)
 
         self.client.post(url, {'item': ['rice']})
@@ -408,6 +409,38 @@ class PlanServiceTests(TestCase):
         self.assertEqual(len(items['yellow onion']['uses']), 2)
         self.assertTrue(items['salt']['pantry_staple'])
         self.assertEqual(services.grocery_list(plan)[-1]['grocery_item'], 'salt')
+
+    def test_marking_an_item_in_pantry_keeps_it_unchecked_every_week(self, *_):
+        plan = MealPlan.objects.create(household=self.home, week_start=SUNDAY)
+        recipe = planner.resolve_recipe(self.home, planner.MealChoice(
+            date='x', meal_type='dinner', existing_recipe_id=None, new_recipe=new_recipe('A', ['Rice', 'Yellow Onion']),
+            why=''))
+        PlannedMeal.objects.create(plan=plan, date=date(2026, 10, 26), recipe=recipe)
+        self.client.force_login(self.user)
+        url = f'/plan/{SUNDAY}/groceries/'
+
+        response = self.client.post(url + 'pantry/', {'add_to_pantry': 'Rice', 'item': ['rice', 'yellow onion']},
+                                    HTTP_ACCEPT='application/json')
+        self.assertEqual(response.json(), {'grocery_item': 'rice', 'in_pantry': True})
+        self.assertIn('rice', HouseholdSettings.load(self.home).pantry_staple_set)
+        items = {i['grocery_item']: i for i in services.grocery_list(plan)}
+        self.assertTrue(items['rice']['pantry_staple'] and items['rice']['in_pantry'])
+        self.assertFalse(items['yellow onion']['pantry_staple'])
+        page = self.client.get(url)
+        self.assertContains(page, 'value="rice" >')  # left unchecked
+        self.assertContains(page, 'name="remove_from_pantry" value="rice"')
+        self.assertContains(page, '<span id="to-buy">1</span> to buy')
+        self.assertNotContains(page, 'View cart')  # King Soopers isn't connected
+
+        # Without JavaScript it's a normal post back to the (filtered) list; taking it off restores it.
+        response = self.client.post(url + f'pantry/?meal={plan.meals.get().pk}', {'remove_from_pantry': 'rice'})
+        self.assertRedirects(response, url + f'?meal={plan.meals.get().pk}', fetch_redirect_response=False)
+        self.assertNotIn('rice', HouseholdSettings.load(self.home).pantry_staple_set)
+        self.assertIn('black pepper', HouseholdSettings.load(self.home).pantry_staple_set)
+        self.assertContains(self.client.get(url), 'value="rice" checked')
+
+        self.assertEqual(self.client.post(url + 'pantry/', {'add_to_pantry': ' , '},
+                                          HTTP_ACCEPT='application/json').status_code, 400)
 
     @mock.patch('meals.kroger.add_to_cart')
     @mock.patch('meals.kroger.search_products')

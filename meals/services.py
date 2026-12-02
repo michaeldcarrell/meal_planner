@@ -259,7 +259,9 @@ def grocery_list(plan: MealPlan, meal: PlannedMeal | None = None) -> list[dict]:
     """Ingredients for the week merged by grocery item: what to buy first, then what's already in the
     cart (`ordered`), then pantry staples. With `meal`, only the items that meal uses.
 
-    Returns [{"grocery_item", "uses": [{"meal", "quantity", "name"}], "meal_ids", "pantry_staple", "ordered"}].
+    Returns [{"grocery_item", "uses": [{"meal", "quantity", "name"}], "meal_ids", "pantry_staple", "in_pantry",
+    "ordered"}]. `in_pantry` means it's on the household's own pantry list (so it can be taken off);
+    `pantry_staple` is that or the planner flagging it as something most kitchens have.
     """
     staples = HouseholdSettings.load(plan.household).pantry_staple_set
     ordered = ordered_items(plan)
@@ -268,12 +270,27 @@ def grocery_list(plan: MealPlan, meal: PlannedMeal | None = None) -> list[dict]:
         for ing in m.ingredients:
             key = _normalize(ing.get('grocery_item') or ing['name'])
             entry = merged.setdefault(key, {'grocery_item': key, 'uses': [], 'meal_ids': set(),
-                                            'pantry_staple': False, 'ordered': key in ordered})
+                                            'pantry_staple': key in staples, 'in_pantry': key in staples,
+                                            'ordered': key in ordered})
             entry['uses'].append({'meal': m, 'quantity': ing.get('quantity', ''), 'name': ing['name']})
             entry['meal_ids'].add(m.pk)
-            entry['pantry_staple'] = entry['pantry_staple'] or bool(ing.get('pantry_staple')) or key in staples
+            entry['pantry_staple'] = entry['pantry_staple'] or bool(ing.get('pantry_staple'))
     items = [e for e in merged.values() if meal is None or meal.pk in e['meal_ids']]
     return sorted(items, key=lambda e: (e['pantry_staple'], e['ordered'], e['grocery_item']))
+
+
+def set_in_pantry(household: Household, grocery_item: str, in_pantry: bool) -> str:
+    """Add a grocery item to (or take it off) the household's pantry list, which keeps it unchecked and
+    at the bottom of every week's grocery list. Returns the item as stored."""
+    item = _normalize(grocery_item.replace(',', ' '))  # the list is comma-separated
+    if not item:
+        raise ValueError('No grocery item given.')
+    settings = HouseholdSettings.load(household)
+    staples = [s.strip() for s in settings.pantry_staples.split(',') if s.strip()]
+    kept = [s for s in staples if _normalize(s) != item]
+    settings.pantry_staples = ', '.join(kept + [item] if in_pantry else kept)
+    settings.save(update_fields=['pantry_staples'])
+    return item
 
 
 def ordered_meal_ids(items: list[dict]) -> set[int]:
