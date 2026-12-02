@@ -456,6 +456,49 @@ class PlanServiceTests(TestCase):
         self.assertIn('>+2</span>', page)
         self.assertNotIn('+4', page)
 
+    def test_recipe_list_sorts_and_filters(self, *_):
+        partner = User.objects.create(username='partner', email='partner@example.com')
+        make = lambda name, **kw: Recipe.objects.create(household=self.home, name=name, **kw)
+        tacos = make('Tacos', cuisine='Mexican', total_minutes=25)
+        curry = make('Curry', cuisine='Indian', total_minutes=50)
+        salad = make('Apple salad', cuisine='American', total_minutes=15)
+        make('Old stew', cuisine='Mexican', total_minutes=90, archived=True)
+        Rating.objects.create(recipe=tacos, user=self.user, value=1)
+        Rating.objects.create(recipe=curry, user=self.user, value=1)
+        Rating.objects.create(recipe=curry, user=partner, value=1)
+        Rating.objects.create(recipe=salad, user=self.user, value=-1)
+        plan = MealPlan.objects.create(household=self.home, week_start=SUNDAY)
+        PlannedMeal.objects.create(plan=plan, date=SUNDAY + timedelta(days=1), recipe=salad)
+        PlannedMeal.objects.create(plan=plan, date=SUNDAY + timedelta(days=2), recipe=tacos)
+        PlannedMeal.objects.create(plan=plan, date=SUNDAY + timedelta(days=3), recipe=tacos, meal_type='lunch')
+        self.client.force_login(self.user)
+
+        def names(**params):
+            return [r.name for r in self.client.get('/recipes/', params).context['recipes']]
+
+        # Archived recipes always come last.
+        self.assertEqual(names(), ['Curry', 'Tacos', 'Apple salad', 'Old stew'])
+        self.assertEqual(names(sort='name'), ['Apple salad', 'Curry', 'Tacos', 'Old stew'])
+        self.assertEqual(names(sort='served'), ['Tacos', 'Apple salad', 'Curry', 'Old stew'])
+        self.assertEqual(names(sort='recent'), ['Tacos', 'Apple salad', 'Curry', 'Old stew'])
+        self.assertEqual(names(sort='quickest'), ['Apple salad', 'Tacos', 'Curry', 'Old stew'])
+        self.assertEqual(names(cuisine='Mexican'), ['Tacos', 'Old stew'])
+        self.assertEqual(names(time='30'), ['Tacos', 'Apple salad'])
+        self.assertEqual(names(rating='liked'), ['Curry', 'Tacos'])
+        self.assertEqual(names(rating='disliked'), ['Apple salad'])
+        self.assertEqual(names(rating='unrated'), ['Old stew'])
+        self.assertEqual(names(status='active', cuisine='Mexican'), ['Tacos'])
+        self.assertEqual(names(status='archived'), ['Old stew'])
+        # Unknown values are ignored rather than emptying the list.
+        self.assertEqual(names(sort='bogus', cuisine='Martian', time='7', rating='meh'), names())
+
+        page = self.client.get('/recipes/', {'cuisine': 'Mexican', 'sort': 'name'})
+        self.assertContains(page, '<span id="recipe-count">2</span> of 4 recipes', html=False)
+        self.assertContains(page, 'href="/recipes/?sort=name">Clear filters</a>')
+        self.assertContains(page, '<option value="Mexican" selected>Mexican</option>', html=True)
+        self.assertContains(self.client.get('/recipes/', {'cuisine': 'Indian', 'time': '20'}),
+                            'No recipes match these filters.')
+
     def test_not_in_pantry_overrides_the_planners_staple_flag(self, *_):
         """Every row has the button, including items only the planner called staples (salt here)."""
         settings = HouseholdSettings.load(self.home)

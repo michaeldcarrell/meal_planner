@@ -8,8 +8,8 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, OuterRef, Subquery, Sum
-from django.db.models.functions import Coalesce
+from django.db.models import Count, F, Max, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce, Lower
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -365,16 +365,76 @@ class ToggleLock(HouseholdMixin, View):
         return _back(request, f'/plan/{meal.plan.week_start.isoformat()}/')
 
 
+RECIPE_SORTS = [
+    ('score', 'Best rated'),
+    ('name', 'Name (A–Z)'),
+    ('served', 'Most served'),
+    ('recent', 'Recently served'),
+    ('quickest', 'Quickest'),
+    ('newest', 'Newest'),
+]
+RECIPE_RATINGS = [('', 'Any rating'), ('liked', 'Liked'), ('unrated', 'Not rated'), ('disliked', 'Disliked')]
+RECIPE_TIMES = [(20, 'Up to 20 min'), (30, 'Up to 30 min'), (45, 'Up to 45 min'), (60, 'Up to an hour')]
+RECIPE_STATUSES = [('', 'Active & archived'), ('active', 'Active only'), ('archived', 'Archived only')]
+
+
 class RecipeList(HouseholdMixin, View):
+    """The household's recipes, sorted and filtered by ?sort, ?cuisine, ?time, ?rating and ?status (all
+    optional, so a filtered view can be bookmarked). The search box narrows what's shown in the browser."""
     def get(self, request):
+        recipes_here = Recipe.objects.filter(household=request.household)
         # Times served comes from a subquery: counting it in the same join as the ratings would repeat
         # each rating once per serving (two likes, served twice, showed +4).
-        served = (PlannedMeal.objects.filter(recipe=OuterRef('pk')).order_by().values('recipe')
-                  .annotate(n=Count('pk')).values('n'))
-        recipes = (Recipe.objects.filter(household=request.household)
-                   .annotate(total=Sum('ratings__value'), times=Coalesce(Subquery(served), 0))
-                   .order_by('archived', '-total', 'name'))
-        return render(request, 'meals/recipes.html', {'recipes': recipes})
+        meals = PlannedMeal.objects.filter(recipe=OuterRef('pk')).order_by().values('recipe')
+        recipes = recipes_here.annotate(
+            total=Sum('ratings__value'),
+            times=Coalesce(Subquery(meals.annotate(n=Count('pk')).values('n')), 0),
+            last_served=Subquery(meals.annotate(last=Max('date')).values('last')),
+        )
+
+        choice = {key: request.GET.get(key, '') for key in ('sort', 'cuisine', 'time', 'rating', 'status')}
+        if choice['sort'] not in dict(RECIPE_SORTS):
+            choice['sort'] = 'score'
+        cuisines = sorted({c for c in recipes_here.values_list('cuisine', flat=True) if c}, key=str.lower)
+        if choice['cuisine'] in cuisines:
+            recipes = recipes.filter(cuisine=choice['cuisine'])
+        else:
+            choice['cuisine'] = ''
+        if choice['time'] in {str(m) for m, _ in RECIPE_TIMES}:
+            recipes = recipes.filter(total_minutes__lte=int(choice['time']))
+        else:
+            choice['time'] = ''
+        rating_filters = {'liked': Q(total__gt=0), 'unrated': Q(total__isnull=True), 'disliked': Q(total__lt=0)}
+        if choice['rating'] in rating_filters:
+            recipes = recipes.filter(rating_filters[choice['rating']])
+        else:
+            choice['rating'] = ''
+        if choice['status'] in ('active', 'archived'):
+            recipes = recipes.filter(archived=choice['status'] == 'archived')
+        else:
+            choice['status'] = ''
+
+        orders = {
+            'score': [F('total').desc(nulls_last=True), 'name'],
+            'name': [Lower('name')],
+            'served': ['-times', 'name'],
+            'recent': [F('last_served').desc(nulls_last=True), 'name'],
+            'quickest': [F('total_minutes').asc(nulls_last=True), 'name'],
+            'newest': ['-created_at', 'name'],
+        }
+        recipes = recipes.order_by('archived', *orders[choice['sort']])
+        return render(request, 'meals/recipes.html', {
+            'recipes': recipes,
+            'any_recipes': recipes_here.exists(),
+            'recipes_total': recipes_here.count(),
+            'choice': choice,
+            'filtered': any(choice[k] for k in ('cuisine', 'time', 'rating', 'status')),
+            'sorts': RECIPE_SORTS,
+            'cuisines': cuisines,
+            'times': RECIPE_TIMES,
+            'ratings': RECIPE_RATINGS,
+            'statuses': RECIPE_STATUSES,
+        })
 
 
 class RecipeDetail(HouseholdMixin, View):

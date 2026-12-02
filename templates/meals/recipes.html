@@ -2,14 +2,44 @@
 {% block title %}Recipes{% endblock %}
 {% block body %}
 <h1 class="page-title">Recipes</h1>
-<p class="page-subtitle">Every dinner the planner has suggested, best-loved first.</p>
+<p class="page-subtitle">Every recipe the planner has suggested. Sort and filter them, or search by name or cuisine.</p>
 
-{% if recipes %}
-<input id="recipe-filter" type="search" class="form-control mt-3" placeholder="Search recipes or cuisines" aria-label="Search recipes">
+{% if any_recipes %}
+<form method="get" class="recipe-controls mt-3" data-autosubmit>
+    <input id="recipe-filter" name="q" value="{{ request.GET.q }}" type="search" class="form-control" placeholder="Search recipes or cuisines" aria-label="Search recipes">
+    <div class="recipe-control-grid mt-2">
+        <label class="visually-hidden" for="recipe-sort">Sort by</label>
+        <select id="recipe-sort" name="sort" class="form-select">
+            {% for value, label in sorts %}<option value="{{ value }}" {% if choice.sort == value %}selected{% endif %}>Sort: {{ label }}</option>{% endfor %}
+        </select>
+        <label class="visually-hidden" for="recipe-cuisine">Cuisine</label>
+        <select id="recipe-cuisine" name="cuisine" class="form-select">
+            <option value="">Any cuisine</option>
+            {% for c in cuisines %}<option value="{{ c }}" {% if choice.cuisine == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+        </select>
+        <label class="visually-hidden" for="recipe-time">Cooking time</label>
+        <select id="recipe-time" name="time" class="form-select">
+            <option value="">Any time</option>
+            {% for value, label in times %}<option value="{{ value }}" {% if choice.time == value|stringformat:"d" %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <label class="visually-hidden" for="recipe-rating">Rating</label>
+        <select id="recipe-rating" name="rating" class="form-select">
+            {% for value, label in ratings %}<option value="{{ value }}" {% if choice.rating == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <label class="visually-hidden" for="recipe-status">Archived</label>
+        <select id="recipe-status" name="status" class="form-select">
+            {% for value, label in statuses %}<option value="{{ value }}" {% if choice.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <noscript><button type="submit" class="btn btn-outline-secondary w-100">Apply</button></noscript>
+    </div>
+</form>
 {% endif %}
 
 <section class="section mt-3">
-    <div class="section-header"><h2>All recipes</h2><span class="list-row-meta">Score</span></div>
+    <div class="section-header">
+        <h2>{% if filtered %}<span id="recipe-count">{{ recipes|length }}</span> of {{ recipes_total }}{% else %}<span id="recipe-count">{{ recipes|length }}</span>{% endif %} recipes</h2>
+        <span class="list-row-meta">{% if filtered %}<a href="{% url 'recipes' %}?sort={{ choice.sort }}">Clear filters</a> · {% endif %}Score</span>
+    </div>
     {% for r in recipes %}
     <a href="{% url 'recipe_detail' r.pk %}" class="list-row{% if r.archived %} is-archived{% endif %}" data-recipe-search="{{ r.name|lower }} {{ r.cuisine|lower }}">
         <div class="d-flex align-items-center gap-3 min-w-0">
@@ -26,7 +56,7 @@
         <span class="num fw-semibold{% if r.total > 0 %} text-like{% elif r.total < 0 %} text-dislike{% else %} text-dim{% endif %}">{% if r.total > 0 %}+{% endif %}{{ r.total|default:0 }}</span>
     </a>
     {% empty %}
-    <p class="note mt-3">No recipes yet. They're saved as plans are generated.</p>
+    <p class="note mt-3">{% if any_recipes %}No recipes match these filters.{% else %}No recipes yet. They're saved as plans are generated.{% endif %}</p>
     {% endfor %}
     <p id="recipe-filter-empty" class="note mt-3 hidden">No recipes match.</p>
 </section>

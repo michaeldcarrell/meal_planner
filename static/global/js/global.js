@@ -89,12 +89,14 @@ document.querySelectorAll('.pantry-toggle').forEach(btn => btn.addEventListener(
     if (toBuy) toBuy.textContent = document.querySelectorAll('.check-row[data-pantry=""][data-ordered=""]').length;
 }));
 
-// Recipe list filter.
+// Recipe list: the search box narrows the rows as you type; the dropdowns reload the list (sorting and
+// filtering are server-side, so they work without JavaScript and can be bookmarked).
 const recipeFilter = document.getElementById('recipe-filter');
 if (recipeFilter) {
     const rows = document.querySelectorAll('[data-recipe-search]');
     const empty = document.getElementById('recipe-filter-empty');
-    recipeFilter.addEventListener('input', () => {
+    const count = document.getElementById('recipe-count');
+    const apply = () => {
         const q = recipeFilter.value.trim().toLowerCase();
         let shown = 0;
         rows.forEach(row => {
@@ -102,9 +104,24 @@ if (recipeFilter) {
             row.classList.toggle('hidden', !match);
             shown += match;
         });
-        empty?.classList.toggle('hidden', shown > 0);
-    });
+        empty?.classList.toggle('hidden', shown > 0 || rows.length === 0);
+        if (count) count.textContent = shown;
+    };
+    recipeFilter.addEventListener('input', apply);
+    // Enter in the search box would reload the page for nothing: the rows are already filtered.
+    recipeFilter.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+    apply();
 }
+document.querySelectorAll('form[data-autosubmit] select').forEach(select => select.addEventListener('change', () => {
+    const form = select.form;
+    // Leave empty choices out of the address, so it stays short and readable.
+    form.querySelectorAll('select, input[type=search]').forEach(f => { f.disabled = !f.value; });
+    form.submit();
+}));
+// Coming back with the back button restores the page as it was left, fields disabled and all.
+window.addEventListener('pageshow', () => {
+    document.querySelectorAll('form[data-autosubmit] select, form[data-autosubmit] input').forEach(f => { f.disabled = false; });
+});
 
 // Copy buttons: data-copy="#selector" copies that element's text.
 document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
