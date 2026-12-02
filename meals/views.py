@@ -8,7 +8,8 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, Sum
+from django.db.models import Count, OuterRef, Subquery, Sum
+from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -366,7 +367,12 @@ class ToggleLock(HouseholdMixin, View):
 
 class RecipeList(HouseholdMixin, View):
     def get(self, request):
-        recipes = (Recipe.objects.filter(household=request.household).annotate(total=Sum('ratings__value'), times=Count('planned_meals', distinct=True))
+        # Times served comes from a subquery: counting it in the same join as the ratings would repeat
+        # each rating once per serving (two likes, served twice, showed +4).
+        served = (PlannedMeal.objects.filter(recipe=OuterRef('pk')).order_by().values('recipe')
+                  .annotate(n=Count('pk')).values('n'))
+        recipes = (Recipe.objects.filter(household=request.household)
+                   .annotate(total=Sum('ratings__value'), times=Coalesce(Subquery(served), 0))
                    .order_by('archived', '-total', 'name'))
         return render(request, 'meals/recipes.html', {'recipes': recipes})
 

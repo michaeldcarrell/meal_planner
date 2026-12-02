@@ -442,6 +442,20 @@ class PlanServiceTests(TestCase):
         self.assertEqual(self.client.post(url + 'pantry/', {'add_to_pantry': ' , '},
                                           HTTP_ACCEPT='application/json').status_code, 400)
 
+    def test_recipe_list_score_is_not_multiplied_by_times_served(self, *_):
+        recipe = Recipe.objects.create(household=self.home, name='Tostadas')
+        partner = User.objects.create(username='partner', email='partner@example.com')
+        for user in (self.user, partner):
+            Rating.objects.create(recipe=recipe, user=user, value=1)
+        for week in (SUNDAY, SUNDAY + timedelta(days=7)):
+            plan = MealPlan.objects.create(household=self.home, week_start=week)
+            PlannedMeal.objects.create(plan=plan, date=week + timedelta(days=1), recipe=recipe)
+        self.client.force_login(self.user)
+        page = self.client.get('/recipes/').content.decode()
+        self.assertIn('Served 2×', page)
+        self.assertIn('>+2</span>', page)
+        self.assertNotIn('+4', page)
+
     def test_not_in_pantry_overrides_the_planners_staple_flag(self, *_):
         """Every row has the button, including items only the planner called staples (salt here)."""
         settings = HouseholdSettings.load(self.home)
