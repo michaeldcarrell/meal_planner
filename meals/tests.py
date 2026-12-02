@@ -424,7 +424,7 @@ class PlanServiceTests(TestCase):
         self.assertEqual(response.json(), {'grocery_item': 'rice', 'in_pantry': True})
         self.assertIn('rice', HouseholdSettings.load(self.home).pantry_staple_set)
         items = {i['grocery_item']: i for i in services.grocery_list(plan)}
-        self.assertTrue(items['rice']['pantry_staple'] and items['rice']['in_pantry'])
+        self.assertTrue(items['rice']['pantry_staple'])
         self.assertFalse(items['yellow onion']['pantry_staple'])
         page = self.client.get(url)
         self.assertContains(page, 'value="rice" >')  # left unchecked
@@ -441,6 +441,32 @@ class PlanServiceTests(TestCase):
 
         self.assertEqual(self.client.post(url + 'pantry/', {'add_to_pantry': ' , '},
                                           HTTP_ACCEPT='application/json').status_code, 400)
+
+    def test_not_in_pantry_overrides_the_planners_staple_flag(self, *_):
+        """Every row has the button, including items only the planner called staples (salt here)."""
+        settings = HouseholdSettings.load(self.home)
+        settings.pantry_staples = ''
+        settings.save()
+        plan = MealPlan.objects.create(household=self.home, week_start=SUNDAY)
+        recipe = planner.resolve_recipe(self.home, planner.MealChoice(
+            date='x', meal_type='dinner', existing_recipe_id=None, new_recipe=new_recipe('A', ['Rice']), why=''))
+        PlannedMeal.objects.create(plan=plan, date=date(2026, 10, 26), recipe=recipe)
+        self.client.force_login(self.user)
+        url = f'/plan/{SUNDAY}/groceries/'
+
+        self.assertContains(self.client.get(url), 'name="remove_from_pantry" value="salt"')
+        self.client.post(url + 'pantry/', {'remove_from_pantry': 'salt'}, HTTP_ACCEPT='application/json')
+        salt = next(i for i in services.grocery_list(plan) if i['grocery_item'] == 'salt')
+        self.assertFalse(salt['pantry_staple'])
+        page = self.client.get(url)
+        self.assertContains(page, 'value="salt" checked')
+        self.assertContains(page, 'name="add_to_pantry" value="salt"')
+
+        # Marking it back moves it from one list to the other.
+        self.client.post(url + 'pantry/', {'add_to_pantry': 'salt'}, HTTP_ACCEPT='application/json')
+        settings.refresh_from_db()
+        self.assertEqual((settings.pantry_staple_set, settings.not_pantry_set), ({'salt'}, set()))
+        self.assertContains(self.client.get(url), 'value="salt" >')
 
     @mock.patch('meals.kroger.add_to_cart')
     @mock.patch('meals.kroger.search_products')

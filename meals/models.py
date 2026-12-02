@@ -142,6 +142,9 @@ class HouseholdSettings(models.Model):
     pantry_staples = models.TextField(
         blank=True, default='salt, black pepper, olive oil, vegetable oil, butter, all-purpose flour, sugar, garlic powder',
         help_text='Comma-separated items never added to the grocery cart.')
+    not_pantry_items = models.TextField(
+        blank=True, default='',
+        help_text='Comma-separated items to buy even when the planner calls them pantry staples.')
     breakfast_time = models.TimeField(default='08:00')
     breakfast_minutes = models.PositiveSmallIntegerField(default=30)
     lunch_time = models.TimeField(default='12:00')
@@ -189,6 +192,10 @@ class HouseholdSettings(models.Model):
     @property
     def pantry_staple_set(self) -> set[str]:
         return {s.strip().lower() for s in self.pantry_staples.split(',') if s.strip()}
+
+    @property
+    def not_pantry_set(self) -> set[str]:
+        return {s.strip().lower() for s in self.not_pantry_items.split(',') if s.strip()}
 
 
 class MemberPreferences(models.Model):

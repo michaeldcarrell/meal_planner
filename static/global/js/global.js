@@ -79,7 +79,7 @@ document.querySelectorAll('.pantry-toggle').forEach(btn => btn.addEventListener(
     btn.disabled = false;
     btn.name = adding ? 'remove_from_pantry' : 'add_to_pantry';
     btn.textContent = adding ? 'Not in pantry' : 'In pantry';
-    btn.setAttribute('aria-label', adding ? `Take ${btn.value} off your pantry list` : `Mark ${btn.value} as in your pantry`);
+    btn.setAttribute('aria-label', adding ? `Mark ${btn.value} as not in your pantry` : `Mark ${btn.value} as in your pantry`);
     row.dataset.pantry = adding ? '1' : '';
     row.querySelector('.pantry-tag').hidden = !adding;
     const box = row.querySelector('input[name="item"]');

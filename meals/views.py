@@ -488,7 +488,7 @@ class GroceryPantry(HouseholdMixin, View):
         if request.headers.get('Accept') == 'application/json':
             return JsonResponse({'grocery_item': item, 'in_pantry': in_pantry})
         if item:
-            messages.success(request, f"{item.capitalize()} {'marked as in your pantry' if in_pantry else 'taken off your pantry list'}.")
+            messages.success(request, f"{item.capitalize()} {'marked as in your pantry' if in_pantry else 'marked as not in your pantry'}.")
         selected = _meal_filter(request, plan)
         return redirect(f"/plan/{week_start}/groceries/{f'?meal={selected.pk}' if selected else ''}")
 
