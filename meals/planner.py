@@ -47,7 +47,10 @@ For new recipes, list every ingredient. `quantity` is what the recipe uses ("2 l
 `grocery_item` is the generic thing to buy at the store, singular and without prep words \
 ("boneless skinless chicken thighs", "yellow onion", "black beans") so the same item can be merged \
 across recipes. Mark `pantry_staple` true for things most kitchens already have (salt, pepper, \
-cooking oil, common dried spices, flour, sugar). Instructions are concise numbered steps."""
+cooking oil, common dried spices, flour, sugar). Instructions are concise numbered steps, and each \
+step gives the amount of every ingredient it adds ("Whisk in 2 tbsp soy sauce and 1 tsp honey", not \
+"Whisk in the soy sauce and honey"), so the cook never has to look back at the ingredient list. \
+When an ingredient is split across steps, say how much goes in each ("half the garlic (2 cloves)")."""
 
 
 class Ingredient(BaseModel):
@@ -64,7 +67,9 @@ class NewRecipe(BaseModel):
     total_minutes: int
     servings: int
     ingredients: list[Ingredient]
-    instructions: str
+    instructions: str = Field(
+        description='Concise numbered steps, one per line, each naming the amount of every ingredient it uses.'
+    )
     photo_query: str = Field(description='2-4 words to find a stock photo of the finished dish, e.g. "peanut noodles".')
 
 
@@ -184,6 +189,47 @@ def _ask(instructions: str, context: str) -> WeekChoices:
         raise RuntimeError(f'Claude returned an incomplete plan (stop_reason={response.stop_reason})')
     logger.info('planner usage: %s', response.usage)
     return response.parsed_output
+
+
+REWRITE_PROMPT = """You rewrite the instructions of a home recipe so each step gives the amount of every \
+ingredient it adds ("Whisk in 2 tbsp soy sauce and 1 tsp honey", not "Whisk in the soy sauce and honey"), \
+so the cook never has to look back at the ingredient list. Take the amounts from the ingredient list. When \
+an ingredient is split across steps, say how much goes in each ("half the garlic (2 cloves)"). Keep the \
+method, order, times and temperatures as they are; don't add, drop or substitute ingredients. Write concise \
+numbered steps, one per line."""
+
+
+class RewrittenInstructions(BaseModel):
+    instructions: str = Field(
+        description='Concise numbered steps, one per line, each naming the amount of every ingredient it uses.'
+    )
+
+
+def rewrite_instructions(recipe: Recipe) -> str:
+    """The recipe's instructions rewritten to state each ingredient's amount in the step that uses it."""
+    recipe_json = json.dumps({
+        'name': recipe.name,
+        'servings': recipe.servings,
+        'ingredients': [{'name': i['name'], 'quantity': i['quantity']} for i in recipe.ingredients],
+        'instructions': recipe.instructions,
+    }, indent=1)
+    response = _client().beta.messages.parse(
+        model=settings.CLAUDE_MODEL,
+        max_tokens=4000,
+        system=REWRITE_PROMPT,
+        messages=[{'role': 'user', 'content': f'<recipe>\n{recipe_json}\n</recipe>\n\nRewrite the instructions.'}],
+        output_format=RewrittenInstructions,
+        output_config={'effort': 'low'},
+        betas=['server-side-fallback-2026-07-01'],
+        fallbacks='default',
+    )
+    if response.stop_reason == 'refusal':
+        raise RuntimeError(f'Claude declined to rewrite {recipe.name}: {response.stop_details}')
+    if response.stop_reason == 'max_tokens' or response.parsed_output is None:
+        raise RuntimeError(f'Claude returned incomplete instructions for {recipe.name} '
+                           f'(stop_reason={response.stop_reason})')
+    logger.info('rewrite usage: %s', response.usage)
+    return response.parsed_output.instructions.strip()
 
 
 def _slot_text(day: date, meal_type: str) -> str:

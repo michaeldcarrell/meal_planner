@@ -854,6 +854,62 @@ class PlannerRequestTests(TestCase):
         self.assertEqual(seen['body']['fallbacks'], 'default')
 
 
+    def test_rewrite_instructions_sends_ingredients_and_parses(self):
+        import anthropic
+        import httpx2
+
+        seen = {}
+
+        def handler(request):
+            seen['body'] = json.loads(request.content)
+            return httpx2.Response(200, json={
+                'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': 'claude-opus-5-5',
+                'content': [{'type': 'text', 'text': json.dumps({'instructions': '1. Cook 1 onion.\n'})}],
+                'stop_reason': 'end_turn', 'stop_sequence': None,
+                'usage': {'input_tokens': 1, 'output_tokens': 1},
+            })
+
+        recipe = Recipe.objects.create(
+            household=make_household('Home'), name='Onion', instructions='1. Cook the onion.',
+            ingredients=[{'name': 'onion', 'quantity': '1', 'grocery_item': 'onion', 'pantry_staple': False}])
+        client = anthropic.Anthropic(api_key='test', http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+        with mock.patch('meals.planner._client', return_value=client):
+            self.assertEqual(planner.rewrite_instructions(recipe), '1. Cook 1 onion.')
+        self.assertIn('"quantity": "1"', seen['body']['messages'][0]['content'])
+
+
+class RewriteInstructionsCommandTests(TestCase):
+    def setUp(self):
+        self.home = make_household('Home')
+        ingredients = [{'name': 'onion', 'quantity': '1', 'grocery_item': 'onion', 'pantry_staple': False}]
+        self.recipe = Recipe.objects.create(household=self.home, name='Onion', instructions='1. Cook the onion.',
+                                            ingredients=ingredients)
+        self.archived = Recipe.objects.create(household=self.home, name='Old', instructions='1. Cook.',
+                                              ingredients=ingredients, archived=True)
+        plan = MealPlan.objects.create(household=self.home, week_start=week_start_for(timezone.localdate()))
+        self.upcoming = PlannedMeal.objects.create(plan=plan, date=timezone.localdate(), meal_type='dinner',
+                                                   recipe=self.recipe, calendar_event_id='evt')
+
+    def _run(self, *args):
+        from django.core.management import call_command
+        with mock.patch('meals.planner.rewrite_instructions', return_value='1. Cook 1 onion.') as rewrite, \
+                mock.patch('meals.calendar_sync.sync_meal') as sync:
+            call_command('rewrite_recipe_instructions', *args, stdout=mock.MagicMock())
+        self.recipe.refresh_from_db()
+        return rewrite, sync
+
+    def test_rewrites_and_refreshes_upcoming_events(self):
+        rewrite, sync = self._run()
+        self.assertEqual(self.recipe.instructions, '1. Cook 1 onion.')
+        self.assertEqual(rewrite.call_count, 1)  # archived recipe skipped
+        sync.assert_called_once_with(self.upcoming)
+
+    def test_dry_run_saves_nothing(self):
+        _, sync = self._run('--dry-run')
+        self.assertEqual(self.recipe.instructions, '1. Cook the onion.')
+        sync.assert_not_called()
+
+
 def _png(width=3000, height=2000) -> bytes:
     import io
     from PIL import Image
