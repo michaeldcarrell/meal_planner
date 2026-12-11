@@ -1,8 +1,8 @@
 from django.contrib import admin
 
 from meals.models import (
-    AllowedUser, CartPush, GroceryProduct, Household, HouseholdSettings, KrogerAuth, MealPlan, MealSwap, Membership,
-    MemberPreferences, PlannedMeal, Rating, Recipe,
+    AllowedUser, CartPush, ChatAction, GroceryProduct, Household, HouseholdSettings, KrogerAuth, MealPlan, MealSwap,
+    Membership, MemberPreferences, PlannedMeal, Rating, Recipe,
 )
 
 
@@ -77,3 +77,17 @@ class KrogerAuthAdmin(admin.ModelAdmin):
 admin.site.register(MealSwap)
 admin.site.register(CartPush)
 admin.site.register(MemberPreferences)
+
+
+@admin.register(ChatAction)
+class ChatActionAdmin(admin.ModelAdmin):
+    """Every change the assistant proposed, who decided what, and what ran. Read-only: it's the record."""
+    list_display = ('created_at', 'user', 'household', 'summary', 'status')
+    list_filter = ('status', 'tool_name', 'household')
+    search_fields = ('summary',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

@@ -1,3 +1,5 @@
+from meals.chat import chat_allowed
+
 # Which top-level section each URL name belongs to, for highlighting the nav.
 NAV_SECTIONS = {
     'index': 'week', 'plan': 'week', 'meal_detail': 'week',
@@ -18,4 +20,6 @@ def ui(request):
         # The account menu's household switcher.
         'current_household': getattr(request, 'household', None),
         'my_households': list(member.households.all()) if member else [],
+        # The assistant's button and panel (meals/chat.py), only in households it's switched on for.
+        'chat_enabled': bool(member) and chat_allowed(request.user, getattr(request, 'household', None)),
     }

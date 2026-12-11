@@ -28,6 +28,11 @@ King Soopers cart through the Kroger API.
    store and adds 1 of each for pickup. The chosen product is remembered per item; fix wrong
    matches in Admin → Grocery products. Checkout still happens in the King Soopers app,
    because the Kroger API can't place orders.
+4. **Ask the assistant** — in households where it's switched on, the chat button (bottom right)
+   answers questions about the plan, recipes, groceries and preferences, and can make the changes
+   the app's pages can, plus editing a recipe's ingredients and instructions ("add a sauce to this
+   recipe"). Each change shows up as a card with **Confirm** and **Cancel**; nothing happens until
+   it's confirmed, and most changes can be undone from the card. Admin → Chat actions keeps the record.
 
 ## Setup
 
@@ -49,6 +54,8 @@ King Soopers cart through the Kroger API.
    - `KROGER_API_BASE` — optional; set to `https://api-ce.kroger.com/v1` while the Kroger app is
      still in the certification environment (default is production, `https://api.kroger.com/v1`)
    - `INTERNAL_API_SECRET` — the same value as `MEAL_PLANNER_SECRET` in Airflow's `.env`
+   - `CHAT_HOUSEHOLD_IDS` — optional, comma-separated household ids that get the assistant chat
+     (empty: off everywhere); `CHAT_MODEL` defaults to `claude-opus-5-5`. Uses `ANTHROPIC_API_KEY`.
    - `PIXABAY_API_KEY` — optional, free with a Pixabay account (shown at pixabay.com/api/docs/). New recipes get a stock photo in the
      background; without it they have none until someone adds their own. To fill in recipes that
      existed before the key was set, run `docker exec meal_planner python manage.py fetch_recipe_photos`.

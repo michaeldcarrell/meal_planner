@@ -456,3 +456,86 @@ class CartPush(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # [{"grocery_item", "upc", "description", "status"}]
     results = models.JSONField(default=list)
+
+
+class ChatSession(models.Model):
+    """One assistant conversation for a person in a household (meals/chat.py). It ends when they start a new
+    chat or after it has been idle for chat.CHAT_SESSION_IDLE."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name='chat_sessions', on_delete=models.CASCADE)
+    household = models.ForeignKey(Household, related_name='chat_sessions', on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_message_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f'Chat {self.pk} ({self.user}, {self.household})'
+
+
+class ChatMessage(models.Model):
+    """A question or an answer in a ChatSession. Answers with an error are never sent back to the model."""
+    ROLES = [('user', 'User'), ('assistant', 'Assistant')]
+
+    session = models.ForeignKey(ChatSession, related_name='messages', on_delete=models.CASCADE)
+    role = models.CharField(max_length=10, choices=ROLES)
+    content = models.TextField(blank=True)
+    # The page the question was asked from ({"path": ...}), so "this meal" / "this week" can be resolved.
+    page = models.JSONField(null=True, blank=True)
+    tools_used = models.JSONField(null=True, blank=True)
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['pk']
+
+
+class ChatAction(models.Model):
+    """A change the assistant proposed. Nothing happens until the person who asked confirms it
+    (meals/chat_actions.py); then `operation` runs and `undo` holds what puts it back. Also the record of
+    every change the assistant made."""
+    PENDING, RUNNING, CANCELLED, EXPIRED, DONE, FAILED, UNDONE = (
+        'pending', 'running', 'cancelled', 'expired', 'done', 'failed', 'undone')
+    STATUSES = [(s, s.title()) for s in (PENDING, RUNNING, CANCELLED, EXPIRED, DONE, FAILED, UNDONE)]
+
+    session = models.ForeignKey(ChatSession, related_name='actions', on_delete=models.CASCADE)
+    # The answer that proposed it; set when that answer is saved, at the end of its stream.
+    message = models.ForeignKey(ChatMessage, null=True, blank=True, related_name='actions', on_delete=models.SET_NULL)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    household = models.ForeignKey(Household, on_delete=models.CASCADE)
+    tool_name = models.CharField(max_length=50)
+    # What the model asked for, as it sent it.
+    tool_input = models.JSONField()
+    # What the person is shown: built from the database, never from the model's text.
+    summary = models.CharField(max_length=300)
+    details = models.JSONField(null=True, blank=True)
+    # What a confirm runs: {"op": ..., "args": {...}}, checked again against the household when it runs.
+    operation = models.JSONField()
+    status = models.CharField(max_length=10, choices=STATUSES, default=PENDING)
+    result = models.JSONField(null=True, blank=True)
+    error = models.TextField(blank=True)
+    # Operations that put things back, captured as the change ran; empty when it can't be undone.
+    undo = models.JSONField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    undone_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['pk']
+
+    def __str__(self):
+        return f'{self.summary} ({self.status})'
+
+    def to_card(self) -> dict:
+        """What the chat panel shows for this change. Everything here was built server-side, not by the model."""
+        details = self.details or {}
+        return {
+            'id': self.pk,
+            'summary': self.summary,
+            'lines': details.get('lines') or [],
+            'note': details.get('note'),
+            'link': details.get('link'),
+            'slow': bool(details.get('slow')),
+            'status': self.status,
+            'error': self.error or None,
+            'result': (self.result or {}).get('message'),
+            'can_undo': self.status == self.DONE and bool(self.undo),
+        }

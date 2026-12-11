@@ -37,5 +37,7 @@ urlpatterns = [
     path("households/<int:pk>/rename/", views.RenameHousehold.as_view(), name="rename_household"),
     path("kroger/connect/", views.KrogerConnect.as_view(), name="kroger_connect"),
     path("kroger/callback/", views.KrogerCallback.as_view(), name="kroger_callback"),
+    path("chat/", views.ChatView.as_view(), name="chat"),
+    path("chat/actions/<int:pk>/", views.ChatActionView.as_view(), name="chat_action"),
     path("internal/generate-week/", views.InternalGenerateWeek.as_view(), name="internal_generate_week"),
 ]

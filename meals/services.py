@@ -246,6 +246,66 @@ def replace_with_recipe(meal: PlannedMeal, recipe: Recipe, user) -> PlannedMeal:
     return _swap(meal, recipe, f'Picked by {user.first_name or user.username}', user, 'picked a different recipe')
 
 
+RECIPE_FIELDS = ('name', 'summary', 'cuisine', 'total_minutes', 'servings', 'ingredients', 'instructions')
+MAX_INGREDIENTS = 60
+
+
+def _clean_ingredient(raw) -> dict:
+    if not isinstance(raw, dict) or not isinstance(raw.get('name'), str) or not raw['name'].strip():
+        raise ValueError('Every ingredient needs a name.')
+    name = ' '.join(raw['name'].split())[:200]
+    quantity = raw.get('quantity') or ''
+    grocery_item = raw.get('grocery_item') or ''
+    if not isinstance(quantity, str) or not isinstance(grocery_item, str):
+        raise ValueError(f'{name}: quantity and grocery_item must be text.')
+    return {
+        'name': name,
+        'quantity': ' '.join(quantity.split())[:100],
+        'grocery_item': ' '.join(grocery_item.split())[:200] or name,
+        'pantry_staple': bool(raw.get('pantry_staple')),
+    }
+
+
+def clean_recipe_fields(fields: dict) -> dict:
+    """Check and tidy edits to a recipe (any of RECIPE_FIELDS). Raises ValueError saying what's wrong."""
+    unknown = set(fields) - set(RECIPE_FIELDS)
+    if unknown:
+        raise ValueError(f"Recipes have no {', '.join(sorted(unknown))}.")
+    cleaned = {}
+    for key, value in fields.items():
+        if key in ('name', 'cuisine'):
+            limit = Recipe._meta.get_field(key).max_length
+            if not isinstance(value, str) or not value.strip() and key == 'name' or len(value.strip()) > limit:
+                raise ValueError(f'The {key} must be text of at most {limit} characters' +
+                                 (' and not empty.' if key == 'name' else '.'))
+            cleaned[key] = ' '.join(value.split())
+        elif key in ('summary', 'instructions'):
+            if not isinstance(value, str) or len(value) > 10_000:
+                raise ValueError(f'The {key} must be text of at most 10,000 characters.')
+            cleaned[key] = value.strip()
+        elif key in ('total_minutes', 'servings'):
+            top = 1440 if key == 'total_minutes' else PlannedMeal.MAX_SERVINGS
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= top):
+                raise ValueError(f'{key} must be a whole number from 1 to {top}, or empty.')
+            cleaned[key] = value
+        elif key == 'ingredients':
+            if not isinstance(value, list) or not value or len(value) > MAX_INGREDIENTS:
+                raise ValueError(f'ingredients must be a list of 1 to {MAX_INGREDIENTS} ingredients.')
+            cleaned[key] = [_clean_ingredient(i) for i in value]
+    return cleaned
+
+
+def update_recipe(recipe: Recipe, **fields) -> Recipe:
+    """Edit a recipe (see clean_recipe_fields). Every meal using it changes too, so the calendar events of
+    its meals from today on are updated."""
+    cleaned = clean_recipe_fields(fields)
+    for key, value in cleaned.items():
+        setattr(recipe, key, value)
+    recipe.save(update_fields=list(cleaned))
+    _sync_calendar(PlannedMeal.objects.filter(recipe=recipe, date__gte=timezone.localdate()).select_related('recipe'))
+    return recipe
+
+
 def _normalize(item: str) -> str:
     return re.sub(r'\s+', ' ', item.strip().lower())
 

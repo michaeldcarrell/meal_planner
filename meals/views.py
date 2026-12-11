@@ -4,13 +4,16 @@ import logging
 import secrets
 from datetime import date, timedelta
 
+import anthropic
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, F, Max, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce, Lower
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
+from django.http import (
+    Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse, StreamingHttpResponse,
+)
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.utils import timezone
@@ -18,9 +21,9 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from meals import calendar_sync, kroger, photos, services
+from meals import calendar_sync, chat, chat_actions, kroger, photos, services
 from meals.models import (
-    COOK_TIMES, CUISINES, MEAL_SCHEDULE_PRESETS, MEAL_STYLES, MEAL_TYPES, PLAN_WEEKDAYS, PROTEIN_LEVELS, PROTEINS,
+    ChatAction, COOK_TIMES, CUISINES, MEAL_SCHEDULE_PRESETS, MEAL_STYLES, MEAL_TYPES, PLAN_WEEKDAYS, PROTEIN_LEVELS, PROTEINS,
     AllowedUser, Household, HouseholdSettings, KrogerAuth, MealPlan, MemberPreferences, PlannedMeal, Rating, Recipe,
     RecipePhoto, week_start_for,
 )
@@ -768,6 +771,107 @@ class RenameHousehold(HouseholdMixin, View):
             household.save(update_fields=['name'])
             messages.success(request, f'Renamed {old} to {name}.')
         return redirect('/settings/#household')
+
+
+def _json_body(request) -> dict:
+    try:
+        body = json.loads(request.body or b'{}')
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+class ChatView(HouseholdMixin, View):
+    """
+    The assistant (meals/chat.py). The conversation is kept in the database rather than the browser, so it follows
+    the person from page to page: GET redraws it, POST asks the next question (the answer streams back as NDJSON
+    events), DELETE starts over. Only for households in settings.CHAT_HOUSEHOLD_IDS.
+    """
+    def _allowed(self, request):
+        return chat.chat_allowed(request.user, request.household)
+
+    def get(self, request):
+        if not self._allowed(request):
+            raise Http404()
+        return JsonResponse({'messages': chat.session_transcript(chat.active_session(request.user, request.household))})
+
+    def delete(self, request):
+        if not self._allowed(request):
+            raise Http404()
+        chat.end_session(request.user, request.household)
+        return JsonResponse({'messages': []})
+
+    def post(self, request):
+        if not self._allowed(request):
+            raise Http404()
+        body = _json_body(request)
+        try:
+            question = chat.clean_question(body.get('message'))
+        except chat.ToolInputError as e:
+            return JsonResponse({'message': str(e)}, status=400)
+        page = body.get('page') if isinstance(body.get('page'), dict) else None
+        if chat.question_limit_reached(request.user):
+            return JsonResponse({'message': 'That\'s a lot of questions for one hour. Please try again a little later.'},
+                                status=429)
+
+        household, user = request.household, request.user
+        session = chat.active_session(user, household, create=True)
+        messages_ = chat.context_messages(session) + [{'role': 'user', 'content': question}]
+        session.messages.create(role='user', content=question, page=page)
+        session.last_message_at = timezone.now()
+        session.save(update_fields=['last_message_at'])
+
+        def ndjson():
+            # Mirrors how chat.js assembles the answer, so the saved copy reads the same as what was shown.
+            answer, new_paragraph, tools_used, error, done = '', False, [], '', False
+            try:
+                for event in chat.stream_chat(household, user, messages_, page,
+                                              chat_actions.ActionTools(household, user, session)):
+                    if event['type'] == 'text':
+                        if new_paragraph and answer:
+                            answer += '\n\n'
+                        new_paragraph = False
+                        answer += event['text']
+                    elif event['type'] == 'status':
+                        new_paragraph = True
+                        tools_used.append(event['tool'])
+                    elif event['type'] == 'error':
+                        error = event['text']
+                    elif event['type'] == 'done':
+                        done = True
+                    yield json.dumps(event) + '\n'
+            except anthropic.APIError:
+                logger.exception('Chat request to Claude failed')
+                error = 'The assistant is unavailable right now. Please try again.'
+                yield json.dumps({'type': 'error', 'text': error}) + '\n'
+            finally:
+                # Also runs if the browser goes away mid-answer, so the record shows the answer was cut short.
+                if not done and not error:
+                    error = 'The answer was interrupted.'
+                answer_message = session.messages.create(role='assistant', content=answer, tools_used=tools_used,
+                                                         error=error)
+                # The changes this answer proposed belong to it, so they're redrawn with it and noted when it's
+                # sent back to the model.
+                ChatAction.objects.filter(session=session, message__isnull=True).update(message=answer_message)
+                session.last_message_at = timezone.now()
+                session.save(update_fields=['last_message_at'])
+
+        response = StreamingHttpResponse(ndjson(), content_type='application/x-ndjson')
+        # Stop Nginx Proxy Manager from buffering the stream, so text shows up as it's written.
+        response['X-Accel-Buffering'] = 'no'
+        response['Cache-Control'] = 'no-cache'
+        return response
+
+
+class ChatActionView(HouseholdMixin, View):
+    """The person's decision on a change the assistant proposed: POST {"decision": "confirm" | "cancel" | "undo"}.
+    Returns the updated card. See meals/chat_actions.py."""
+    def post(self, request, pk):
+        try:
+            action = chat_actions.decide(request.user, pk, _json_body(request).get('decision'))
+        except chat_actions.ActionRefused as e:
+            return JsonResponse({'message': e.message}, status=e.status_code)
+        return JsonResponse({'action': action.to_card()})
 
 
 @method_decorator(csrf_exempt, name='dispatch')

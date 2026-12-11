@@ -148,6 +148,13 @@ DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='Meal Planner <meals@c
 # Claude (meal generation). ANTHROPIC_API_KEY is read by the SDK itself.
 CLAUDE_MODEL = config('CLAUDE_MODEL', default='claude-opus-5-5')
 
+# The assistant chat (meals/chat.py). Only households listed in CHAT_HOUSEHOLD_IDS (comma-separated ids) get
+# the chat button and its endpoints; left empty, the feature is off everywhere.
+ANTHROPIC_API_KEY = config('ANTHROPIC_API_KEY', default='')
+CHAT_HOUSEHOLD_IDS = config('CHAT_HOUSEHOLD_IDS', default='',
+                            cast=lambda v: {int(h) for h in v.split(',') if h.strip()})
+CHAT_MODEL = config('CHAT_MODEL', default='claude-opus-5-5')
+
 # Google Calendar: a service account JSON key file; the target calendar must be
 # shared with the service account's email ("Make changes to events").
 GOOGLE_SERVICE_ACCOUNT_FILE = config('GOOGLE_SERVICE_ACCOUNT_FILE', default='/app/secrets/google_service_account.json')
