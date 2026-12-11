@@ -16,6 +16,12 @@
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
 }
 
+.chat-open-btn svg {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+}
+
 .chat-open-btn:hover,
 .chat-open-btn:focus-visible {
     background: var(--mp-accent-hover);

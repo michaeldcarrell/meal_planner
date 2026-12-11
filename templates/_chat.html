@@ -1,7 +1,7 @@
 {% load static %}
 {# The assistant (meals/chat.py): a floating button and a side panel; full screen on phones. #}
 <button id="chat-open-btn" type="button" class="chat-open-btn" data-bs-toggle="offcanvas" data-bs-target="#chat-panel" aria-controls="chat-panel" aria-label="Ask the meal assistant">
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.7A8 8 0 1 1 21 12z"></path><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"></path></svg>
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 7Q11 13 17 14Q11 15 10 21Q9 15 3 14Q9 13 10 7Z"></path><path d="M18 2.5Q18.5 5.5 21.5 6Q18.5 6.5 18 9.5Q17.5 6.5 14.5 6Q17.5 5.5 18 2.5Z"></path></svg>
 </button>
 <div class="offcanvas offcanvas-end chat-panel" tabindex="-1" id="chat-panel" aria-labelledby="chat-panel-label"
      data-chat-url="{% url 'chat' %}" data-csrf-token="{{ csrf_token }}">
