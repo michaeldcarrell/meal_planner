@@ -92,9 +92,22 @@ def _plan_or_404(request, week_start: str) -> MealPlan:
         raise Http404()
 
 
-def _favorites(household):
-    return (Recipe.objects.filter(household=household, archived=False).annotate(total=Sum('ratings__value'))
-            .filter(total__gt=0).order_by('name'))
+def _library(household) -> list[Recipe]:
+    """Every recipe that can go into a week (not archived), with its score as `total`."""
+    return list(Recipe.objects.filter(household=household, archived=False).annotate(total=Sum('ratings__value'))
+                .order_by(Lower('name')))
+
+
+def _recipe_groups(library: list[Recipe], exclude_pk=None) -> list[tuple[str, list[Recipe]]]:
+    """The library for a "pick a recipe" menu: favorites (liked overall), then the household's own recipes,
+    then everything else. Empty groups are left out."""
+    groups = {'Favorites': [], 'Your recipes': [], 'All recipes': []}
+    for r in library:
+        if r.pk == exclude_pk:
+            continue
+        key = 'Favorites' if (r.total or 0) > 0 else 'Your recipes' if r.added_by_id else 'All recipes'
+        groups[key].append(r)
+    return [(label, recipes) for label, recipes in groups.items() if recipes]
 
 
 class Index(HouseholdMixin, View):
@@ -178,10 +191,10 @@ class PlanView(HouseholdMixin, View):
         for meal in meals:
             meal.my_rating = meal.recipe.rating_for(request.user)
             meal.votes = list(meal.recipe.ratings.select_related('user'))
-        favorites = list(_favorites(request.household))
+        library = _library(request.household)
         by_week = {start: meals, **_meals_by_week(request.household, _move_weeks_for(start))}
         for meal in meals:
-            meal.swap_favorites = [r for r in favorites if r.pk != meal.recipe_id]
+            meal.swap_recipes = _recipe_groups(library, exclude_pk=meal.recipe_id)
             meal.move_options = _move_options(meal, by_week)
         ordered = services.ordered_meal_ids(services.grocery_list(plan)) if plan and plan.cart_pushes.exists() else set()
         for meal in meals:
@@ -195,7 +208,7 @@ class PlanView(HouseholdMixin, View):
             'week_end': start + timedelta(days=6),
             'today': timezone.localdate(),
             'meals': meals,
-            'favorites': favorites,
+            'recipe_groups': _recipe_groups(library),
             'meal_types': MEAL_TYPES,
             'meals_label': services.meals_label(meals),
             # Name each meal's type once the week has more than dinners in it.
@@ -247,7 +260,7 @@ class MealDetail(HouseholdMixin, View):
             'recipe': meal.recipe,
             'my_rating': meal.recipe.ratings.filter(user=request.user).first(),
             'votes': meal.recipe.ratings.select_related('user'),
-            'favorites': _favorites(request.household).exclude(pk=meal.recipe_id),
+            'swap_recipes': _recipe_groups(_library(request.household), exclude_pk=meal.recipe_id),
         })
 
 

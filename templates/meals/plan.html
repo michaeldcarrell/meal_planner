@@ -127,7 +127,7 @@
 </section>
 
 {% for meal in meals %}
-{% include "meals/_replace_sheet.html" with sheet_id=meal.pk next=request.get_full_path favorites=meal.swap_favorites %}
+{% include "meals/_replace_sheet.html" with sheet_id=meal.pk next=request.get_full_path swap_recipes=meal.swap_recipes %}
 {% include "meals/_move_sheet.html" with sheet_id=meal.pk %}
 {% endfor %}
 
@@ -172,11 +172,11 @@
                     {% endfor %}
                 </div>
             </fieldset>
-            {% if favorites %}
+            {% if recipe_groups %}
             <label class="form-label small text-body-secondary mb-0 mt-2" for="add-recipe">What to make</label>
             <select id="add-recipe" name="recipe_id" class="form-select">
                 <option value="">Let the planner suggest something</option>
-                {% for r in favorites %}<option value="{{ r.pk }}">{{ r.name }} (+{{ r.total }})</option>{% endfor %}
+                {% include "meals/_recipe_options.html" with groups=recipe_groups %}
             </select>
             {% endif %}
             <label class="form-label small text-body-secondary mb-0 mt-2" for="add-hint">Anything in mind? (optional, for suggestions)</label>

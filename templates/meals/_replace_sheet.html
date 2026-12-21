@@ -14,14 +14,14 @@
             <input id="hint-{{ sheet_id }}" name="hint" class="form-control" placeholder="e.g. something quicker, no pasta">
             <button type="submit" class="btn btn-primary">Suggest something else</button>
         </form>
-        {% if favorites %}
+        {% if swap_recipes %}
         <form method="post" action="{% url 'replace_meal' meal.pk %}" class="d-grid gap-2 mt-4">{% csrf_token %}
             <input type="hidden" name="next" value="{{ next }}">
-            <label class="form-label small text-body-secondary mb-0" for="fav-{{ sheet_id }}">Or pick a household favorite</label>
-            <select id="fav-{{ sheet_id }}" name="recipe_id" class="form-select">
-                {% for r in favorites %}<option value="{{ r.pk }}">{{ r.name }} (+{{ r.total }})</option>{% endfor %}
+            <label class="form-label small text-body-secondary mb-0" for="pick-{{ sheet_id }}">Or pick one of your recipes</label>
+            <select id="pick-{{ sheet_id }}" name="recipe_id" class="form-select">
+                {% include "meals/_recipe_options.html" with groups=swap_recipes %}
             </select>
-            <button class="btn btn-outline-secondary">Use this favorite</button>
+            <button class="btn btn-outline-secondary">Use this recipe</button>
         </form>
         {% endif %}
     </div>

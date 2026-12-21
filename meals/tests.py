@@ -1411,3 +1411,41 @@ class ImporterTests(TestCase):
         with mock.patch('meals.importer._client', return_value=client), \
                 self.assertRaisesMessage(importer.ImportFailed, 'Just a menu.'):
             importer.from_text('Monday: tacos')
+
+
+@mock.patch('meals.calendar_sync.sync_meal')
+class RecipePickerTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(username='mike', email='mike@example.com')
+        self.home = make_household('Home', 'mike@example.com')
+        self.client.force_login(self.user)
+        self.week = week_start_for(timezone.localdate())
+        self.plan = MealPlan.objects.create(household=self.home, week_start=self.week)
+        self.liked = Recipe.objects.create(household=self.home, name='Liked tacos', ingredients=[])
+        Rating.objects.create(recipe=self.liked, user=self.user, value=1)
+        self.mine = Recipe.objects.create(household=self.home, name='Grandma soup', ingredients=[], added_by=self.user)
+        self.unrated = Recipe.objects.create(household=self.home, name='Plain rice', ingredients=[])
+        Recipe.objects.create(household=self.home, name='Archived stew', ingredients=[], archived=True)
+        Recipe.objects.create(household=make_household('Cabin'), name='Cabin chili', ingredients=[])
+        self.meal = PlannedMeal.objects.create(plan=self.plan, date=self.week + timedelta(days=1), meal_type='dinner',
+                                               recipe=self.unrated)
+
+    def test_add_and_swap_offer_the_whole_library(self, sync):
+        page = self.client.get(f'/plan/{self.week}/').content.decode()
+        for label in ('Favorites', 'Your recipes', 'All recipes'):
+            self.assertIn(f'<optgroup label="{label}">', page)
+        self.assertIn(f'<option value="{self.mine.pk}">Grandma soup</option>', page)
+        self.assertIn(f'<option value="{self.liked.pk}">Liked tacos (+1)</option>', page)
+        self.assertNotIn('Archived stew', page)
+        self.assertNotIn('Cabin chili', page)
+
+        detail = self.client.get(f'/meals/{self.meal.pk}/').content.decode()
+        self.assertIn('Grandma soup', detail)
+        self.assertNotIn(f'<option value="{self.unrated.pk}">', detail, 'not the recipe being swapped out')
+
+    def test_swap_for_an_unrated_recipe(self, sync):
+        self.meal.recipe = self.liked
+        self.meal.save()
+        self.client.post(f'/meals/{self.meal.pk}/replace/', {'recipe_id': self.mine.pk})
+        self.meal.refresh_from_db()
+        self.assertEqual(self.meal.recipe, self.mine)
