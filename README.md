@@ -16,10 +16,10 @@ King Soopers cart through the Kroger API.
 2. **During the week** — anyone signed in can open the plan to:
    - 👍 or 👎 a recipe (with an optional comment). Ratings are per person, per recipe.
    - **Replace** a dinner. Either type a hint ("something quicker", "no pasta") and Claude
-     suggests one, or pick one of the favorites. The calendar event updates, and the swapped-out
+     suggests one, or pick any recipe in your library (favorites first, then your own). The calendar event updates, and the swapped-out
      dish plus the hint are remembered as a soft dislike.
    - **Lock** a dinner, so that *Regenerate unlocked* keeps it.
-   - **Add** a meal to just this week (pick a day, breakfast/lunch/dinner, and a favorite or a
+   - **Add** a meal to just this week (pick a day, breakfast/lunch/dinner, and any recipe from your library or a
      suggestion), **move** one to another day (it trades places if that day is taken, and its
      calendar event moves too, keeping its time), or **remove** one with its trash button. Removed meals aren't re-planned that week.
    - **Never suggest** a recipe again (archive it).

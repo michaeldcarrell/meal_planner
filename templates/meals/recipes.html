@@ -1,9 +1,9 @@
 {% extends "_layout.html" %}
 {% block title %}Recipes{% endblock %}
 {% block body %}
-<div class="d-flex align-items-start justify-content-between gap-3">
+<div class="page-header">
     <h1 class="page-title">Recipes</h1>
-    <a href="{% url 'recipe_new' %}" class="btn btn-primary btn-sm flex-shrink-0 mt-1">Add a recipe</a>
+    <a href="{% url 'recipe_new' %}" class="btn btn-primary btn-sm flex-shrink-0">Add a recipe</a>
 </div>
 <p class="page-subtitle">Every recipe the planner has suggested, plus the ones you've added. Sort and filter them, or search by name or cuisine.</p>
 
