@@ -1653,3 +1653,91 @@ figure.recipe-hero {
     font-size: 14px;
     color: var(--mp-muted);
 }
+
+/* Recipe add/edit (recipes/new/, recipes/<id>/edit/) */
+.chip-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--mp-line);
+    border-radius: 999px;
+    font-size: 14px;
+    color: var(--mp-muted);
+    text-decoration: none;
+}
+
+.chip-link:hover {
+    border-color: var(--mp-accent);
+    color: var(--mp-ink);
+}
+
+.chip-link[aria-current="page"] {
+    border-color: var(--mp-accent);
+    background: var(--mp-accent-soft);
+    color: var(--mp-ink);
+    font-weight: 500;
+}
+
+.form-grid-3 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.form-grid-3 > :first-child {
+    grid-column: 1 / -1;
+}
+
+@media (min-width: 576px) {
+    .form-grid-3 {
+        grid-template-columns: 2fr 1fr 1fr;
+    }
+
+    .form-grid-3 > :first-child {
+        grid-column: auto;
+    }
+}
+
+fieldset > legend.form-label {
+    float: none;
+    font-size: inherit;
+}
+
+.edit-row {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--mp-line-soft);
+}
+
+/* Phone: amount + name on one line, what to buy + pantry + remove on the next. */
+.ingredient-edit {
+    display: grid;
+    grid-template-columns: 5.5rem 1fr auto auto;
+    grid-template-areas: "qty name name name" "item item pantry x";
+    gap: 8px;
+    align-items: center;
+}
+
+.ingredient-edit .ie-qty { grid-area: qty; }
+.ingredient-edit .ie-name { grid-area: name; }
+.ingredient-edit .ie-item { grid-area: item; }
+.ingredient-edit .ie-pantry { grid-area: pantry; width: auto; }
+.ingredient-edit .ie-x { grid-area: x; }
+
+@media (min-width: 992px) {
+    .ingredient-edit {
+        grid-template-areas: "qty name item pantry x";
+        grid-template-columns: 6rem 2fr 1.5fr auto auto;
+    }
+}
+
+.step-edit {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 10px;
+    align-items: start;
+}
+
+.step-edit .step-num {
+    margin-top: 4px;
+}

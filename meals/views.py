@@ -21,7 +21,7 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from meals import calendar_sync, chat, chat_actions, kroger, photos, services
+from meals import calendar_sync, chat, chat_actions, importer, kroger, photos, services
 from meals.models import (
     ChatAction, COOK_TIMES, CUISINES, MEAL_SCHEDULE_PRESETS, MEAL_STYLES, MEAL_TYPES, PLAN_WEEKDAYS, PROTEIN_LEVELS, PROTEINS,
     AllowedUser, Household, HouseholdSettings, KrogerAuth, MealPlan, MemberPreferences, PlannedMeal, Rating, Recipe,
@@ -449,6 +449,159 @@ class RecipeDetail(HouseholdMixin, View):
             'votes': recipe.ratings.select_related('user'),
             'history': recipe.planned_meals.order_by('-date')[:10],
         })
+
+
+RECIPE_IMPORT_MODES = [('url', 'From a website'), ('photos', 'From photos'), ('text', 'Paste text'),
+                       ('manual', 'Type it in')]
+
+
+def _number(value: str, label: str, errors: list[str]) -> int | None:
+    value = (value or '').strip()
+    if not value:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        errors.append(f'{label} must be a whole number.')
+        return None
+
+
+def _recipe_from_post(post) -> tuple[dict, dict, list[str]]:
+    """The recipe form's fields for services.create_recipe / update_recipe, the form as typed (to show it
+    again), and what's wrong with it. Ingredient rows come as parallel lists; rows with no name are skipped."""
+    errors: list[str] = []
+    names, quantities = post.getlist('ing_name'), post.getlist('ing_quantity')
+    items, pantry = post.getlist('ing_item'), post.getlist('ing_pantry')
+    ingredients = []
+    for i, name in enumerate(names):
+        if not name.strip():
+            continue
+        ingredients.append({
+            'name': name.strip(),
+            'quantity': (quantities[i] if i < len(quantities) else '').strip(),
+            'grocery_item': (items[i] if i < len(items) else '').strip(),
+            'pantry_staple': (pantry[i] if i < len(pantry) else '') == '1',
+        })
+    steps = [' '.join(s.split()) for s in post.getlist('step') if s.strip()]
+    form = {
+        'name': post.get('name', '').strip(),
+        'summary': post.get('summary', '').strip(),
+        'cuisine': post.get('cuisine', '').strip(),
+        'total_minutes': post.get('total_minutes', '').strip(),
+        'servings': post.get('servings', '').strip(),
+        'meal_types': [t for t in post.getlist('meal_types') if t in dict(MEAL_TYPES)],
+        'source_url': post.get('source_url', '').strip(),
+        'photo_query': post.get('photo_query', '').strip(),
+        'ingredients': ingredients,
+        'steps': steps,
+    }
+    if not form['name']:
+        errors.append('Give the recipe a name.')
+    if not ingredients:
+        errors.append('Add at least one ingredient.')
+    fields = {
+        'name': form['name'], 'summary': form['summary'], 'cuisine': form['cuisine'],
+        'total_minutes': _number(form['total_minutes'], 'Total time', errors),
+        'servings': _number(form['servings'], 'Servings', errors),
+        'meal_types': form['meal_types'], 'source_url': form['source_url'], 'ingredients': ingredients,
+        'instructions': '\n'.join(f'{n}. {step}' for n, step in enumerate(steps, start=1)),
+    }
+    return fields, form, errors
+
+
+def _draft_form(draft: importer.RecipeDraft, source_url: str = '') -> dict:
+    """The recipe form filled from an import's draft."""
+    return {
+        'name': draft.name, 'summary': draft.summary, 'cuisine': draft.cuisine,
+        'total_minutes': draft.total_minutes or '', 'servings': draft.servings or '',
+        'meal_types': list(dict.fromkeys(draft.meal_types)), 'source_url': source_url,
+        'photo_query': draft.photo_query, 'ingredients': [i.model_dump() for i in draft.ingredients],
+        'steps': [' '.join(s.split()) for s in draft.steps if s.strip()],
+    }
+
+
+def _render_recipe_form(request, form: dict, recipe: Recipe | None = None, imported: bool = False):
+    return render(request, 'meals/recipe_form.html', {
+        'form': form, 'recipe': recipe, 'imported': imported, 'meal_types': MEAL_TYPES,
+        'cuisines': sorted({*CUISINES, *(c for c in Recipe.objects.filter(household=request.household)
+                                         .values_list('cuisine', flat=True) if c)}, key=str.lower),
+    })
+
+
+class RecipeNew(HouseholdMixin, View):
+    """Add a recipe of the household's own: imported by Claude from a web page, photos or pasted text (the
+    draft fills the form to check over), or typed in. Nothing is saved until the form is (mode=save)."""
+    def get(self, request):
+        mode = request.GET.get('mode', '')
+        if mode == 'manual':
+            return _render_recipe_form(request, {'meal_types': ['dinner'], 'ingredients': [], 'steps': []})
+        return self._choose(request, mode)
+
+    def _choose(self, request, mode, post=None):
+        return render(request, 'meals/recipe_new.html', {
+            'mode': mode if mode in dict(RECIPE_IMPORT_MODES) else 'url', 'modes': RECIPE_IMPORT_MODES,
+            'post': post or {}, 'max_images': importer.MAX_IMAGES,
+        })
+
+    def post(self, request):
+        mode = request.POST.get('mode', '')
+        if mode == 'save':
+            fields, form, errors = _recipe_from_post(request.POST)
+            if not errors:
+                try:
+                    recipe = services.create_recipe(request.household, request.user,
+                                                    photo_query=form['photo_query'], **fields)
+                except ValueError as e:
+                    errors.append(str(e))
+                else:
+                    messages.success(request, f'Added {recipe.name}. The planner can suggest it from now on.')
+                    return redirect('recipe_detail', recipe.pk)
+            for error in errors:
+                messages.error(request, error)
+            return _render_recipe_form(request, form)
+        try:
+            if mode == 'url':
+                url = request.POST.get('url', '').strip()
+                draft, source_url = importer.from_url(url), url
+            elif mode == 'photos':
+                draft, source_url = importer.from_photos(request.FILES.getlist('photos')), ''
+            elif mode == 'text':
+                draft, source_url = importer.from_text(request.POST.get('text', '')), ''
+            else:
+                return HttpResponseBadRequest()
+        except importer.ImportFailed as e:
+            messages.error(request, str(e))
+            return self._choose(request, mode, request.POST)
+        if len(source_url) > 1000:
+            source_url = ''
+        return _render_recipe_form(request, _draft_form(draft, source_url), imported=True)
+
+
+class RecipeEdit(HouseholdMixin, View):
+    """Edit a recipe in the library. Every meal using it changes too (services.update_recipe)."""
+    def get(self, request, pk):
+        recipe = _recipe_or_404(request, pk)
+        return _render_recipe_form(request, {
+            'name': recipe.name, 'summary': recipe.summary, 'cuisine': recipe.cuisine,
+            'total_minutes': recipe.total_minutes or '', 'servings': recipe.servings or '',
+            'meal_types': recipe.meal_types, 'source_url': recipe.source_url,
+            'ingredients': recipe.ingredients, 'steps': recipe.steps,
+        }, recipe=recipe)
+
+    def post(self, request, pk):
+        recipe = _recipe_or_404(request, pk)
+        fields, form, errors = _recipe_from_post(request.POST)
+        if not errors:
+            try:
+                services.update_recipe(recipe, **fields)
+            except ValueError as e:
+                errors.append(str(e))
+            else:
+                messages.success(request, f'Saved {recipe.name}.')
+                return redirect('recipe_detail', recipe.pk)
+        for error in errors:
+            messages.error(request, error)
+        return _render_recipe_form(request, form, recipe=recipe)
 
 
 class RecipePhotoView(HouseholdMixin, View):

@@ -43,9 +43,10 @@ class RatingInline(admin.TabularInline):
 
 @admin.register(Recipe)
 class RecipeAdmin(admin.ModelAdmin):
-    list_display = ('name', 'household', 'cuisine', 'total_minutes', 'archived', 'created_at')
+    list_display = ('name', 'household', 'cuisine', 'total_minutes', 'added_by', 'archived', 'created_at')
     list_filter = ('household', 'archived', 'cuisine')
     search_fields = ('name',)
+    raw_id_fields = ('added_by',)
     inlines = [RatingInline]
 
 

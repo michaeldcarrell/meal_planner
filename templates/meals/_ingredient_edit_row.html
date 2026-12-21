@@ -1,0 +1,12 @@
+<div class="edit-row ingredient-edit" data-row>
+    <input name="ing_quantity" value="{{ ing.quantity }}" class="form-control ie-qty" aria-label="Amount" placeholder="1 cup">
+    <input name="ing_name" value="{{ ing.name }}" class="form-control ie-name" aria-label="Ingredient" placeholder="Ingredient, e.g. yellow onion, diced">
+    <input name="ing_item" value="{% if ing.grocery_item != ing.name %}{{ ing.grocery_item }}{% endif %}" class="form-control ie-item" aria-label="What to buy" placeholder="What to buy, if different">
+    <select name="ing_pantry" class="form-select ie-pantry" aria-label="Buy it or pantry staple">
+        <option value="0">Buy it</option>
+        <option value="1" {% if ing.pantry_staple %}selected{% endif %}>In the pantry</option>
+    </select>
+    <button type="button" class="icon-button icon-button-danger ie-x" data-remove-row aria-label="Remove ingredient">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+    </button>
+</div>

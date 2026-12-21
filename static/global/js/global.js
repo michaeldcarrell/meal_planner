@@ -183,3 +183,33 @@ document.querySelectorAll('[data-steps]').forEach(list => {
         save(update());
     });
 });
+
+// Recipe form: repeating rows (ingredients, steps). A <template data-row-template="name">, a container
+// [data-rows="name"], an add button [data-add-row="name"], and [data-remove-row] buttons inside each row.
+const renumberSteps = container => container.querySelectorAll('[data-step-number]').forEach((el, i) => {
+    el.textContent = i + 1;
+    el.closest('[data-row]')?.querySelector('textarea')?.setAttribute('aria-label', `Step ${i + 1}`);
+});
+document.querySelectorAll('[data-add-row]').forEach(button => button.addEventListener('click', () => {
+    const name = button.dataset.addRow;
+    const container = document.querySelector(`[data-rows="${name}"]`);
+    const template = document.querySelector(`template[data-row-template="${name}"]`);
+    if (!container || !template) return;
+    container.appendChild(template.content.cloneNode(true));
+    renumberSteps(container);
+    container.lastElementChild?.querySelector('input, textarea')?.focus();
+}));
+document.addEventListener('click', event => {
+    const button = event.target.closest('[data-remove-row]');
+    if (!button) return;
+    const container = button.closest('[data-rows]');
+    const row = button.closest('[data-row]');
+    if (container.querySelectorAll('[data-row]').length > 1) {
+        row.remove();
+    } else {  // keep one empty row to type into
+        row.querySelectorAll('input, textarea').forEach(field => { field.value = ''; });
+        row.querySelectorAll('select').forEach(field => { field.selectedIndex = 0; });
+    }
+    renumberSteps(container);
+    document.querySelector(`[data-add-row="${container.dataset.rows}"]`)?.focus();
+});

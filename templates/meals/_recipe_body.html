@@ -17,6 +17,8 @@
     <span>{{ recipe.total_minutes|default:"?" }} min</span>
     {% if not meal or not recipe.servings %}<span>Serves {{ recipe.servings|default:"?" }}</span>{% endif %}
     {% if recipe.cuisine %}<span>{{ recipe.cuisine }}</span>{% endif %}
+    {% if recipe.source_url %}<a href="{{ recipe.source_url }}" target="_blank" rel="noopener noreferrer">Source</a>{% endif %}
+    {% if recipe.added_by %}<span>Added by {{ recipe.added_by.first_name|default:recipe.added_by.username }}</span>{% endif %}
 </div>
 {% if meal and recipe.servings %}
 {% with count=meal.serving_count %}

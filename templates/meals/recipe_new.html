@@ -1,0 +1,50 @@
+{% extends "_layout.html" %}
+{% block title %}Add a recipe{% endblock %}
+{% block body %}
+<a href="{% url 'recipes' %}" class="back-link">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+    All recipes
+</a>
+<h1 class="page-title">Add a recipe</h1>
+<p class="page-subtitle">Bring in a recipe you love and the planner will work it into your weeks.</p>
+
+<nav class="chips mt-3" aria-label="How to add the recipe">
+    {% for key, label in modes %}
+    <a href="?mode={{ key }}" class="chip-link" {% if mode == key %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+</nav>
+
+<section class="section">
+    {% if mode == 'url' %}
+    <form method="post" class="slow d-grid gap-3 pt-3">{% csrf_token %}
+        <input type="hidden" name="mode" value="url">
+        <div>
+            <label for="url" class="form-label">Recipe web address</label>
+            <input id="url" type="url" name="url" class="form-control" required placeholder="https://…" value="{{ post.url|default:'' }}">
+        </div>
+        <button type="submit" class="btn btn-primary">Import recipe</button>
+        <p class="small text-body-secondary mb-0">Reading the page can take up to a minute.</p>
+    </form>
+    {% elif mode == 'photos' %}
+    <form method="post" enctype="multipart/form-data" class="slow d-grid gap-3 pt-3">{% csrf_token %}
+        <input type="hidden" name="mode" value="photos">
+        <div>
+            <label for="photos" class="form-label">Photos of the recipe</label>
+            <input id="photos" type="file" name="photos" class="form-control" accept="image/*" multiple required>
+            <p class="small text-body-secondary mt-2 mb-0">A cookbook page, a recipe card, a screenshot. Up to {{ max_images }} photos, in page order.</p>
+        </div>
+        <button type="submit" class="btn btn-primary">Import recipe</button>
+    </form>
+    {% elif mode == 'text' %}
+    <form method="post" class="slow d-grid gap-3 pt-3">{% csrf_token %}
+        <input type="hidden" name="mode" value="text">
+        <div>
+            <label for="text" class="form-label">Recipe text</label>
+            <textarea id="text" name="text" class="form-control" rows="12" required placeholder="Paste the whole recipe: name, ingredients and method">{{ post.text|default:'' }}</textarea>
+        </div>
+        <button type="submit" class="btn btn-primary">Import recipe</button>
+    </form>
+    {% endif %}
+    <p class="small text-body-secondary pt-3 mb-0">Imported recipes open in the editor so you can check them over before saving.</p>
+</section>
+{% endblock %}

@@ -50,6 +50,11 @@ def _op(op_name: str, /, **args) -> dict:
     return {'op': op_name, 'args': args}
 
 
+def _meal_types_text(meal_types: list[str]) -> str:
+    labels = dict(MEAL_TYPES)
+    return ', '.join(labels[t] for t in meal_types).lower() or 'dinner'
+
+
 def _ingredient_text(i: dict) -> str:
     return ' '.join(p for p in (i.get('quantity', ''), i['name']) if p)
 
@@ -128,7 +133,25 @@ class ActionTools:
                      'servings': {'type': 'integer'},
                      'ingredients': {'type': 'array', 'items': ingredient},
                      'instructions': {'type': 'string', 'description': 'Numbered steps, one per line.'},
+                     'meal_types': {'type': 'array', 'items': {'type': 'string', 'enum': MEAL_TYPE_KEYS},
+                                    'description': 'The meals it suits.'},
                  }, ['recipe_id']),
+            tool('add_recipe',
+                 'Propose adding a new recipe of the household\'s own to the library (one they describe or paste), '
+                 'so the planner can suggest it. Write it out in full; each step gives the amount of every '
+                 'ingredient it adds.',
+                 {
+                     'name': {'type': 'string'},
+                     'summary': {'type': 'string', 'description': 'One or two sentences.'},
+                     'cuisine': {'type': 'string'},
+                     'total_minutes': {'type': 'integer'},
+                     'servings': {'type': 'integer'},
+                     'meal_types': {'type': 'array', 'items': {'type': 'string', 'enum': MEAL_TYPE_KEYS},
+                                    'description': 'The meals it suits.'},
+                     'ingredients': {'type': 'array', 'items': ingredient},
+                     'instructions': {'type': 'string', 'description': 'Numbered steps, one per line.'},
+                     'source_url': {'type': 'string', 'description': 'Where it came from, if they said.'},
+                 }, ['name', 'ingredients', 'instructions', 'meal_types']),
             tool('set_recipe_archived',
                  'Propose archiving a recipe (never suggested again) or bringing an archived one back.',
                  {'recipe_id': {'type': 'integer'}, 'archived': {'type': 'boolean'}}, ['recipe_id', 'archived']),
@@ -210,7 +233,7 @@ class ActionTools:
         ]
 
     NAMES = frozenset({
-        'edit_recipe', 'set_recipe_archived', 'rate_recipe', 'add_meal', 'remove_meal', 'move_meal', 'replace_meal',
+        'edit_recipe', 'add_recipe', 'set_recipe_archived', 'rate_recipe', 'add_meal', 'remove_meal', 'move_meal', 'replace_meal',
         'set_meal_servings', 'set_meal_locked', 'plan_week', 'email_plan', 'set_pantry_items', 'add_to_cart',
         'update_preferences', 'rename_household',
     })
@@ -283,6 +306,8 @@ class ActionTools:
             lines += _ingredient_changes(recipe.ingredients, changes['ingredients'])
         if 'instructions' in changes:
             lines += _step_changes(recipe, changes['instructions'])
+        if 'meal_types' in changes:
+            lines.append(f'Good for: {_meal_types_text(recipe.meal_types)} → {_meal_types_text(changes["meal_types"])}')
         uses = recipe.planned_meals.count()
         return {
             'summary': f'Edit {_quoted(recipe.name)}',
@@ -290,6 +315,24 @@ class ActionTools:
             'note': f'Every meal using this recipe changes too ({uses} planned).' if uses > 1 else None,
             'link': {'href': f'/recipes/{recipe.pk}/', 'label': 'Open recipe'},
             'operation': _op('update_recipe', recipe_id=recipe.pk, fields=changes),
+        }
+
+    def _plan_add_recipe(self, **fields):
+        if not fields.get('name') or not fields.get('ingredients'):
+            raise ToolInputError('a recipe needs a name and at least one ingredient')
+        cleaned = services.clean_recipe_fields(fields)
+        facts = [f'{cleaned["total_minutes"]} min' if cleaned.get('total_minutes') else '',
+                 f'serves {cleaned["servings"]}' if cleaned.get('servings') else '', cleaned.get('cuisine', '')]
+        lines = [f'Good for: {_meal_types_text(cleaned.get("meal_types", []))}']
+        if any(facts):
+            lines.append(' · '.join(f for f in facts if f))
+        lines += [f'+ {_ingredient_text(i)}' for i in cleaned['ingredients']]
+        steps = Recipe(instructions=cleaned.get('instructions', '')).steps
+        lines.append(f'{len(steps)} step{"s" if len(steps) != 1 else ""}')
+        return {
+            'summary': f'Add {_quoted(cleaned["name"])} to the recipes',
+            'lines': lines,
+            'operation': _op('create_recipe', fields=cleaned),
         }
 
     def _plan_set_recipe_archived(self, recipe_id=None, archived=None):
@@ -702,6 +745,20 @@ class Operations:
                                     .select_related('recipe'))
         return {'message': f'Saved {recipe.name}.',
                 'undo': [_op('update_recipe', recipe_id=recipe.pk, fields=old, validate=False)]}
+
+    def op_create_recipe(self, fields):
+        recipe = services.create_recipe(self.household, self.user, **fields)
+        return {'message': f'Added {recipe.name}.',
+                'undo': [_op('delete_new_recipe', recipe_id=recipe.pk)]}
+
+    def op_delete_new_recipe(self, recipe_id):
+        """Undo of create_recipe: only while nothing uses it yet."""
+        recipe = self._recipe(recipe_id)
+        if recipe.planned_meals.exists():
+            raise ActionFailed(f'{recipe.name} has been planned since; archive it instead.')
+        name = recipe.name
+        recipe.delete()
+        return {'message': f'Removed {name}.', 'undo': None}
 
     def op_set_recipe_archived(self, recipe_id, archived):
         recipe = self._recipe(recipe_id)

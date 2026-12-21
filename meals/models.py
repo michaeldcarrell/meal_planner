@@ -249,6 +249,13 @@ class Recipe(models.Model):
     # [{"name", "quantity", "grocery_item", "pantry_staple"}]
     ingredients = models.JSONField(default=list)
     instructions = models.TextField(blank=True)
+    # Which meals it suits ("breakfast", "lunch", "dinner"), for recipes a member added. The planner's own
+    # recipes leave it empty: what they suit comes from the meals they were planned for (planner._household_context).
+    meal_types = models.JSONField(default=list, blank=True)
+    source_url = models.URLField(max_length=1000, blank=True)
+    # Who added it by hand or imported it (recipes/new/); empty for the planner's own.
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, related_name='+',
+                                 on_delete=models.SET_NULL)
     archived = models.BooleanField(default=False, help_text='Never suggest this recipe again.')
     created_at = models.DateTimeField(auto_now_add=True)
     # Photo: the image bytes live in RecipePhoto (so list queries never load them); what the pages need to

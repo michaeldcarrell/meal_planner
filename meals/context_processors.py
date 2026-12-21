@@ -4,7 +4,7 @@ from meals.chat import chat_allowed
 NAV_SECTIONS = {
     'index': 'week', 'plan': 'week', 'meal_detail': 'week',
     'groceries': 'groceries', 'current_groceries': 'groceries',
-    'recipes': 'recipes', 'recipe_detail': 'recipes',
+    'recipes': 'recipes', 'recipe_detail': 'recipes', 'recipe_new': 'recipes', 'recipe_edit': 'recipes',
     'settings': 'settings',
     'preferences': 'preferences',
 }
