@@ -213,3 +213,27 @@ document.addEventListener('click', event => {
     renumberSteps(container);
     document.querySelector(`[data-add-row="${container.dataset.rows}"]`)?.focus();
 });
+
+// Recipe picker (add and swap sheets): the search box narrows the list as you type. The choices are
+// radio buttons, so it works without JavaScript too. A chosen recipe stays visible while searching.
+document.querySelectorAll('[data-recipe-picker]').forEach(picker => {
+    const search = picker.querySelector('[data-picker-search]');
+    const options = picker.querySelectorAll('[data-picker-option]');
+    const empty = picker.querySelector('[data-picker-empty]');
+    search.addEventListener('input', () => {
+        const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        let shown = 0;
+        options.forEach(option => {
+            const match = option.querySelector('input').checked
+                || words.every(w => option.dataset.pickerOption.includes(w));
+            option.classList.toggle('hidden', !match);
+            shown += match;
+        });
+        picker.querySelectorAll('[data-picker-group]').forEach(group => {
+            group.classList.toggle('hidden', !group.querySelector('[data-picker-option]:not(.hidden)'));
+        });
+        empty.classList.toggle('hidden', shown > 0);
+    });
+    // Enter would submit the form (planning a meal) before anything was picked.
+    search.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+});

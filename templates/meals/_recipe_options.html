@@ -1,1 +1,0 @@
-{% for label, recipes in groups %}<optgroup label="{{ label }}">{% for r in recipes %}<option value="{{ r.pk }}">{{ r.name }}{% if r.total > 0 %} (+{{ r.total }}){% elif r.total < 0 %} ({{ r.total }}){% endif %}</option>{% endfor %}</optgroup>{% endfor %}

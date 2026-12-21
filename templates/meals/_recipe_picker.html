@@ -1,0 +1,22 @@
+{# A searchable list of recipes to choose one from (posts as recipe_id). groups: views._recipe_groups; picker_id: unique on the page; suggest: offer "let the planner suggest" first (posts an empty recipe_id). #}
+<div class="recipe-picker" data-recipe-picker>
+    <input type="search" class="form-control" placeholder="Search recipes or cuisines" aria-label="Search recipes" aria-controls="{{ picker_id }}-list" data-picker-search>
+    <div class="recipe-picker-list" id="{{ picker_id }}-list" role="radiogroup" aria-label="Recipes">
+        {% if suggest %}
+        <label class="picker-option picker-suggest"><input type="radio" name="recipe_id" value="" checked><span>Let the planner suggest something</span></label>
+        {% endif %}
+        {% for label, recipes in groups %}
+        <div data-picker-group>
+            <p class="picker-group-label">{{ label }}</p>
+            {% for r in recipes %}
+            <label class="picker-option" data-picker-option="{{ r.name|lower }} {{ r.cuisine|lower }}">
+                <input type="radio" name="recipe_id" value="{{ r.pk }}" {% if not suggest %}required{% endif %}>
+                <span class="min-w-0"><span class="picker-name">{{ r.name }}</span>{% if r.cuisine or r.total_minutes %}<span class="picker-meta">{{ r.cuisine }}{% if r.cuisine and r.total_minutes %} · {% endif %}{% if r.total_minutes %}{{ r.total_minutes }} min{% endif %}</span>{% endif %}</span>
+                {% if r.total %}<span class="num small {% if r.total > 0 %}text-like{% else %}text-dislike{% endif %}">{% if r.total > 0 %}+{% endif %}{{ r.total }}</span>{% endif %}
+            </label>
+            {% endfor %}
+        </div>
+        {% endfor %}
+        <p class="picker-empty small text-body-secondary hidden" data-picker-empty>No recipes match.</p>
+    </div>
+</div>
