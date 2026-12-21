@@ -17,10 +17,8 @@
         {% if swap_recipes %}
         <form method="post" action="{% url 'replace_meal' meal.pk %}" class="d-grid gap-2 mt-4">{% csrf_token %}
             <input type="hidden" name="next" value="{{ next }}">
-            <label class="form-label small text-body-secondary mb-0" for="pick-{{ sheet_id }}">Or pick one of your recipes</label>
-            <select id="pick-{{ sheet_id }}" name="recipe_id" class="form-select">
-                {% include "meals/_recipe_options.html" with groups=swap_recipes %}
-            </select>
+            <p class="form-label small text-body-secondary mb-0">Or pick one of your recipes</p>
+            {% with sid=sheet_id|stringformat:"s" %}{% with picker_id="pick-"|add:sid %}{% include "meals/_recipe_picker.html" with groups=swap_recipes suggest=False %}{% endwith %}{% endwith %}
             <button class="btn btn-outline-secondary">Use this recipe</button>
         </form>
         {% endif %}

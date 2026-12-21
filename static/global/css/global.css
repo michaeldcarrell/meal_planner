@@ -1754,3 +1754,80 @@ fieldset > legend.form-label {
 .step-edit .step-num {
     margin-top: 4px;
 }
+
+/* Searchable recipe picker (add and swap sheets: templates/meals/_recipe_picker.html). */
+.recipe-picker {
+    display: grid;
+    gap: 8px;
+}
+
+.recipe-picker-list {
+    max-height: min(42dvh, 360px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--mp-line);
+    border-radius: 12px;
+    background: var(--mp-surface);
+}
+
+.picker-group-label {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+    padding: 8px 14px 4px;
+    background: var(--mp-surface);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--mp-dim);
+}
+
+.picker-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--mp-line-soft);
+    cursor: pointer;
+}
+
+.picker-option:first-child,
+.picker-group-label + .picker-option {
+    border-top: 0;
+}
+
+.picker-option input {
+    flex-shrink: 0;
+    accent-color: var(--mp-accent);
+}
+
+.picker-option > .min-w-0 {
+    flex: 1;
+}
+
+.picker-option:has(input:checked) {
+    background: var(--mp-accent-soft);
+}
+
+.picker-name {
+    display: block;
+}
+
+.picker-meta {
+    display: block;
+    font-size: 12px;
+    color: var(--mp-muted);
+}
+
+.picker-suggest {
+    font-weight: 500;
+    border-bottom: 1px solid var(--mp-line);
+}
+
+.picker-empty {
+    margin: 0;
+    padding: 14px;
+}

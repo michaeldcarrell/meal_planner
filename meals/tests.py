@@ -1433,15 +1433,19 @@ class RecipePickerTests(TestCase):
     def test_add_and_swap_offer_the_whole_library(self, sync):
         page = self.client.get(f'/plan/{self.week}/').content.decode()
         for label in ('Favorites', 'Your recipes', 'All recipes'):
-            self.assertIn(f'<optgroup label="{label}">', page)
-        self.assertIn(f'<option value="{self.mine.pk}">Grandma soup</option>', page)
-        self.assertIn(f'<option value="{self.liked.pk}">Liked tacos (+1)</option>', page)
+            self.assertIn(f'<p class="picker-group-label">{label}</p>', page)
+        self.assertIn(f'name="recipe_id" value="{self.mine.pk}"', page)
+        self.assertIn('data-picker-option="grandma soup "', page)
+        self.assertIn(f'id="pick-{self.meal.pk}-list"', page)
+        self.assertIn('id="add-recipe-list"', page)
+        self.assertIn('Let the planner suggest something', page)
         self.assertNotIn('Archived stew', page)
         self.assertNotIn('Cabin chili', page)
 
         detail = self.client.get(f'/meals/{self.meal.pk}/').content.decode()
         self.assertIn('Grandma soup', detail)
-        self.assertNotIn(f'<option value="{self.unrated.pk}">', detail, 'not the recipe being swapped out')
+        self.assertNotIn(f'name="recipe_id" value="{self.unrated.pk}"', detail, 'not the recipe being swapped out')
+        self.assertIn('id="pick-detail-list"', detail)
 
     def test_swap_for_an_unrated_recipe(self, sync):
         self.meal.recipe = self.liked

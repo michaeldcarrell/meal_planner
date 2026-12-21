@@ -173,11 +173,8 @@
                 </div>
             </fieldset>
             {% if recipe_groups %}
-            <label class="form-label small text-body-secondary mb-0 mt-2" for="add-recipe">What to make</label>
-            <select id="add-recipe" name="recipe_id" class="form-select">
-                <option value="">Let the planner suggest something</option>
-                {% include "meals/_recipe_options.html" with groups=recipe_groups %}
-            </select>
+            <p class="form-label small text-body-secondary mb-0 mt-2">What to make</p>
+            {% include "meals/_recipe_picker.html" with groups=recipe_groups picker_id="add-recipe" suggest=True %}
             {% endif %}
             <label class="form-label small text-body-secondary mb-0 mt-2" for="add-hint">Anything in mind? (optional, for suggestions)</label>
             <input id="add-hint" name="hint" class="form-control" maxlength="300" placeholder="e.g. something light, uses up the chicken">
