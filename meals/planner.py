@@ -33,12 +33,14 @@ the cuisines and styles they love while still mixing in others now and then.
 essential. Work in foods members love when it fits.
 - Prefer recipes the household rated well; never pick ones they disliked or archived, and treat \
 recent swaps as "not in the mood for this" signals about the dish and the stated reason.
+- Known recipes marked `added_by_household` are ones the household added themselves because they want \
+to cook them: work them in regularly, especially ones not yet served (score 0), like their favorites.
 - Don't repeat anything eaten in the recent history unless the household loves it and it has been \
 at least three weeks.
 - Vary proteins, cuisines and cooking methods across the week; keep weeknights within the time limit.
 - Every recipe must suit its meal: breakfasts are breakfast food and lunches are lunches (sandwiches, \
 salads, soups, bowls, wraps). Weekday breakfasts and lunches should be quicker and simpler than dinner; \
-weekend ones can take longer. Only reuse a known recipe for the kind of meal it was planned as \
+weekend ones can take longer. Only reuse a known recipe for the kind of meal it suits \
 (`meal_types` on known recipes; a recipe without any is a dinner).
 - New recipes should be ones a home cook can shop for at a regular American grocery store \
 (King Soopers / Kroger).
@@ -130,7 +132,8 @@ def _household_context(home: Household, exclude_dates: set[date] | None = None) 
     order = [key for key, _ in MEAL_TYPES]
     known = [
         {'id': r.id, 'name': r.name, 'cuisine': r.cuisine, 'minutes': r.total_minutes, 'score': r.total or 0,
-         'meal_types': sorted(meal_types.get(r.id, {'dinner'}), key=order.index)}
+         'meal_types': sorted(set(r.meal_types) | meal_types.get(r.id, set()) or {'dinner'}, key=order.index),
+         **({'added_by_household': True} if r.added_by_id else {})}
         for r in recipe_rows
     ]
 

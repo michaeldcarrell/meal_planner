@@ -1,0 +1,94 @@
+{% extends "_layout.html" %}
+{% block title %}{% if recipe %}Edit {{ recipe.name }}{% else %}Add a recipe{% endif %}{% endblock %}
+{% block page_class %}page-narrow page-wide-lg{% endblock %}
+{% block body %}
+<a href="{% if recipe %}{% url 'recipe_detail' recipe.pk %}{% else %}{% url 'recipe_new' %}{% endif %}" class="back-link">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+    {% if recipe %}{{ recipe.name }}{% else %}Add a recipe{% endif %}
+</a>
+<h1 class="page-title">{% if recipe %}Edit recipe{% elif imported %}Check it over{% else %}Type in a recipe{% endif %}</h1>
+{% if imported %}
+<p class="page-subtitle">Here's what was read. Fix anything that's off, then save it to your recipes.</p>
+{% elif recipe %}
+<p class="page-subtitle">Every meal using this recipe changes too.</p>
+{% endif %}
+
+<form method="post" action="{% if recipe %}{% url 'recipe_edit' recipe.pk %}{% else %}{% url 'recipe_new' %}{% endif %}">{% csrf_token %}
+    {% if not recipe %}<input type="hidden" name="mode" value="save"><input type="hidden" name="photo_query" value="{{ form.photo_query }}">{% endif %}
+
+    <section class="section">
+        <div class="section-header"><h2>The dish</h2></div>
+        <div class="d-grid gap-3 pt-3">
+            <div>
+                <label for="r-name" class="form-label">Name</label>
+                <input id="r-name" name="name" class="form-control" required maxlength="200" value="{{ form.name }}">
+            </div>
+            <div>
+                <label for="r-summary" class="form-label">Summary</label>
+                <textarea id="r-summary" name="summary" class="form-control" rows="2" maxlength="2000" placeholder="One or two sentences about the dish">{{ form.summary }}</textarea>
+            </div>
+            <div class="form-grid-3">
+                <div>
+                    <label for="r-cuisine" class="form-label">Cuisine</label>
+                    <input id="r-cuisine" name="cuisine" class="form-control" maxlength="60" list="cuisine-options" value="{{ form.cuisine }}">
+                    <datalist id="cuisine-options">{% for c in cuisines %}<option value="{{ c }}">{% endfor %}</datalist>
+                </div>
+                <div>
+                    <label for="r-minutes" class="form-label">Total minutes</label>
+                    <input id="r-minutes" name="total_minutes" type="number" min="1" max="1440" inputmode="numeric" class="form-control num" value="{{ form.total_minutes }}">
+                </div>
+                <div>
+                    <label for="r-servings" class="form-label">Serves</label>
+                    <input id="r-servings" name="servings" type="number" min="1" max="50" inputmode="numeric" class="form-control num" value="{{ form.servings }}">
+                </div>
+            </div>
+            <fieldset>
+                <legend class="form-label">Good for</legend>
+                <div class="chips">
+                    {% for key, label in meal_types %}
+                    <label class="chip"><input type="checkbox" name="meal_types" value="{{ key }}" {% if key in form.meal_types %}checked{% endif %}><span>{{ label }}</span></label>
+                    {% endfor %}
+                </div>
+                <p class="small text-body-secondary mt-2 mb-0">The planner only suggests it for these meals. None picked means dinner.</p>
+            </fieldset>
+        </div>
+    </section>
+
+    <section class="section">
+        <div class="section-header"><h2>Ingredients</h2></div>
+        <p class="small text-body-secondary pt-3 mb-2">“What to buy” is the plain grocery item (“yellow onion” for “1 onion, diced”), so the grocery list can add up the same thing across meals. Pantry staples are left off the shopping list.</p>
+        <div data-rows="ingredients">
+            {% for ing in form.ingredients %}{% include "meals/_ingredient_edit_row.html" %}{% empty %}{% include "meals/_ingredient_edit_row.html" with ing=None %}{% endfor %}
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm mt-2" data-add-row="ingredients">Add ingredient</button>
+        <template data-row-template="ingredients">{% include "meals/_ingredient_edit_row.html" with ing=None %}</template>
+    </section>
+
+    <section class="section">
+        <div class="section-header"><h2>Instructions</h2></div>
+        <p class="small text-body-secondary pt-3 mb-2">One step per box. Say how much of each ingredient goes in, so nobody has to look back at the list.</p>
+        <div data-rows="steps">
+            {% for step in form.steps %}
+            <div class="edit-row step-edit" data-row><span class="step-num" data-step-number aria-hidden="true">{{ forloop.counter }}</span><textarea name="step" rows="2" class="form-control" aria-label="Step {{ forloop.counter }}">{{ step }}</textarea><button type="button" class="icon-button icon-button-danger" data-remove-row aria-label="Remove step"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+            {% empty %}
+            <div class="edit-row step-edit" data-row><span class="step-num" data-step-number aria-hidden="true">1</span><textarea name="step" rows="2" class="form-control" aria-label="Step"></textarea><button type="button" class="icon-button icon-button-danger" data-remove-row aria-label="Remove step"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+            {% endfor %}
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm mt-2" data-add-row="steps">Add step</button>
+        <template data-row-template="steps"><div class="edit-row step-edit" data-row><span class="step-num" data-step-number aria-hidden="true"></span><textarea name="step" rows="2" class="form-control" aria-label="Step"></textarea><button type="button" class="icon-button icon-button-danger" data-remove-row aria-label="Remove step"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div></template>
+    </section>
+
+    <section class="section">
+        <div class="section-header"><h2>Source</h2></div>
+        <div class="pt-3">
+            <label for="r-source" class="form-label">Where it's from (optional)</label>
+            <input id="r-source" name="source_url" type="url" maxlength="1000" class="form-control" placeholder="https://…" value="{{ form.source_url }}">
+        </div>
+    </section>
+
+    <div class="d-grid gap-2 mt-4">
+        <button type="submit" class="btn btn-primary">{% if recipe %}Save recipe{% else %}Add to recipes{% endif %}</button>
+        <a class="btn btn-quiet" href="{% if recipe %}{% url 'recipe_detail' recipe.pk %}{% else %}{% url 'recipes' %}{% endif %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

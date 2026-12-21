@@ -23,6 +23,10 @@ King Soopers cart through the Kroger API.
      suggestion), **move** one to another day (it trades places if that day is taken, and its
      calendar event moves too, keeping its time), or **remove** one with its trash button. Removed meals aren't re-planned that week.
    - **Never suggest** a recipe again (archive it).
+   - **Add your own recipes** (Recipes → *Add a recipe*): import one from a website, photos of a
+     cookbook page or recipe card, or pasted text (Claude reads it into the form so you can check it
+     over before saving), or type it in. Pick which meals it suits; the planner works recipes you've
+     added into your weeks. Any recipe can be **edited** from its page (*Edit recipe*).
 3. **Shopping** — the Groceries page merges every ingredient by grocery item and leaves
    pantry staples unchecked. *Add to King Soopers cart* matches each item to a product at your
    store and adds 1 of each for pickup. The chosen product is remembered per item; fix wrong
@@ -30,8 +34,8 @@ King Soopers cart through the Kroger API.
    because the Kroger API can't place orders.
 4. **Ask the assistant** — in households where it's switched on, the chat button (bottom right)
    answers questions about the plan, recipes, groceries and preferences, and can make the changes
-   the app's pages can, plus editing a recipe's ingredients and instructions ("add a sauce to this
-   recipe"). Each change shows up as a card with **Confirm** and **Cancel**; nothing happens until
+   the app's pages can, including adding a recipe you describe and editing a recipe's ingredients
+   and instructions ("add a sauce to this recipe"). Each change shows up as a card with **Confirm** and **Cancel**; nothing happens until
    it's confirmed, and most changes can be undone from the card. Admin → Chat actions keeps the record.
 
 ## Setup

@@ -9,7 +9,7 @@ from django.core import mail
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from meals import calendar_sync, photos, planner, quantities, services
+from meals import calendar_sync, importer, photos, planner, quantities, services
 from meals.models import (
     AllowedUser, GroceryProduct, Household, HouseholdSettings, KrogerAuth, MealPlan, MemberPreferences, MealSwap,
     Membership, PlannedMeal, Rating, Recipe, RecipePhoto, week_start_for,
@@ -1236,3 +1236,178 @@ class HouseholdMigrationTests(TransactionTestCase):
                              [household.pk], name)
         self.assertEqual(new.get_model('meals', 'HouseholdSettings').objects.get().calendar_id,
                          'cal@group.calendar.google.com')
+
+
+def recipe_draft(**overrides):
+    fields = dict(
+        found=True, problem='', name='Green chile stew', summary='Hearty.', cuisine='Southwestern', total_minutes=60,
+        servings=6, meal_types=['dinner'], photo_query='green chile stew',
+        ingredients=[planner.Ingredient(name='pork shoulder, cubed', quantity='2 lb', grocery_item='pork shoulder',
+                                        pantry_staple=False),
+                     planner.Ingredient(name='salt', quantity='', grocery_item='salt', pantry_staple=True)],
+        steps=['Brown 2 lb pork shoulder.', 'Simmer an hour.'],
+    )
+    fields.update(overrides)
+    return importer.RecipeDraft(**fields)
+
+
+RECIPE_POST = {
+    'mode': 'save', 'name': 'Green chile stew', 'summary': 'Hearty.', 'cuisine': 'Southwestern',
+    'total_minutes': '60', 'servings': '6', 'meal_types': ['dinner', 'lunch'], 'source_url': 'https://example.com/stew',
+    'photo_query': 'chile stew',
+    'ing_quantity': ['2 lb', '', ''], 'ing_name': ['pork shoulder, cubed', 'salt', ''],
+    'ing_item': ['pork shoulder', '', ''], 'ing_pantry': ['0', '1', '0'],
+    'step': ['Brown 2 lb pork shoulder.', '', 'Simmer an hour.'],
+}
+
+
+@mock.patch('meals.photos.fetch_missing_photos_soon')
+class AddRecipeTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(username='mike', email='mike@example.com', first_name='Mike')
+        self.home = make_household('Home', 'mike@example.com')
+        self.other = make_household('Cabin', 'someone@example.com')
+        self.client.force_login(self.user)
+
+    def test_typed_in_recipe_is_saved_to_the_household(self, fetch):
+        self.assertContains(self.client.get('/recipes/new/?mode=manual'), 'Type in a recipe')
+        response = self.client.post('/recipes/new/', RECIPE_POST)
+        recipe = Recipe.objects.get(name='Green chile stew')
+        self.assertRedirects(response, f'/recipes/{recipe.pk}/')
+        self.assertEqual((recipe.household, recipe.added_by), (self.home, self.user))
+        self.assertEqual((recipe.total_minutes, recipe.servings), (60, 6))
+        self.assertEqual(recipe.meal_types, ['lunch', 'dinner'])
+        self.assertEqual(recipe.source_url, 'https://example.com/stew')
+        self.assertEqual(recipe.photo_query, 'chile stew')
+        self.assertEqual(recipe.ingredients, [
+            {'name': 'pork shoulder, cubed', 'quantity': '2 lb', 'grocery_item': 'pork shoulder', 'pantry_staple': False},
+            {'name': 'salt', 'quantity': '', 'grocery_item': 'salt', 'pantry_staple': True},
+        ])
+        self.assertEqual(recipe.instructions, '1. Brown 2 lb pork shoulder.\n2. Simmer an hour.')
+        self.assertEqual(recipe.steps, ['Brown 2 lb pork shoulder.', 'Simmer an hour.'])
+        fetch.assert_called_once()
+        page = self.client.get(f'/recipes/{recipe.pk}/')
+        self.assertContains(page, 'Added by Mike')
+        self.assertContains(page, f'/recipes/{recipe.pk}/edit/')
+
+    def test_form_errors_keep_what_was_typed(self, fetch):
+        response = self.client.post('/recipes/new/', {**RECIPE_POST, 'ing_name': ['', '', ''], 'servings': 'lots'})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Add at least one ingredient.')
+        self.assertContains(response, 'Servings must be a whole number.')
+        self.assertContains(response, 'value="Green chile stew"')
+        self.assertContains(response, 'Brown 2 lb pork shoulder.')
+        response = self.client.post('/recipes/new/', {**RECIPE_POST, 'source_url': 'javascript:alert(1)'})
+        self.assertContains(response, 'The source link must be a web address')
+        self.assertFalse(Recipe.objects.exists())
+
+    def test_import_fills_the_form_without_saving(self, fetch):
+        with mock.patch('meals.importer.from_url', return_value=recipe_draft()) as from_url:
+            response = self.client.post('/recipes/new/', {'mode': 'url', 'url': 'https://example.com/stew'})
+        from_url.assert_called_once_with('https://example.com/stew')
+        self.assertContains(response, 'Check it over')
+        self.assertContains(response, 'value="pork shoulder, cubed"')
+        self.assertContains(response, 'value="https://example.com/stew"')
+        self.assertContains(response, 'Simmer an hour.')
+        self.assertFalse(Recipe.objects.exists(), 'nothing is saved until the form is')
+
+        with mock.patch('meals.importer.from_text', return_value=recipe_draft()):
+            self.client.post('/recipes/new/', {'mode': 'text', 'text': 'stew...'})
+        self.assertFalse(Recipe.objects.exists())
+
+    def test_import_failure_shows_the_reason(self, fetch):
+        self.assertContains(self.client.get('/recipes/new/'), 'Recipe web address')
+        self.assertContains(self.client.get('/recipes/new/?mode=photos'), 'Photos of the recipe')
+        self.assertContains(self.client.get('/recipes/new/?mode=text'), 'Recipe text')
+        self.assertContains(self.client.get('/recipes/'), '/recipes/new/')
+        with mock.patch('meals.importer.from_url', side_effect=importer.ImportFailed('No recipe found there.')):
+            response = self.client.post('/recipes/new/', {'mode': 'url', 'url': 'https://example.com/'})
+        self.assertContains(response, 'No recipe found there.')
+        self.assertContains(response, 'value="https://example.com/"')
+
+    @mock.patch('meals.calendar_sync.sync_meal')
+    def test_edit_changes_the_recipe(self, sync, fetch):
+        recipe = Recipe.objects.create(household=self.home, name='Chili', ingredients=[
+            {'name': 'onion', 'quantity': '1', 'grocery_item': 'onion', 'pantry_staple': False}],
+            instructions='1. Cook.')
+        page = self.client.get(f'/recipes/{recipe.pk}/edit/')
+        self.assertContains(page, 'Edit recipe')
+        self.assertContains(page, 'value="onion"')
+        self.assertRedirects(self.client.post(f'/recipes/{recipe.pk}/edit/', {**RECIPE_POST, 'name': 'Better chili'}),
+                             f'/recipes/{recipe.pk}/')
+        recipe.refresh_from_db()
+        self.assertEqual(recipe.name, 'Better chili')
+        self.assertEqual(len(recipe.ingredients), 2)
+        self.assertIsNone(recipe.added_by, 'editing doesn\'t claim the recipe')
+
+    def test_other_households_recipes_cant_be_edited(self, fetch):
+        stranger = Recipe.objects.create(household=self.other, name='Secret soup')
+        self.assertEqual(self.client.get(f'/recipes/{stranger.pk}/edit/').status_code, 404)
+        self.assertEqual(self.client.post(f'/recipes/{stranger.pk}/edit/', RECIPE_POST).status_code, 404)
+
+    def test_planner_sees_added_recipes_and_their_meal_types(self, fetch):
+        services.create_recipe(self.home, self.user, name='Pancakes', meal_types=['breakfast'], ingredients=[
+            {'name': 'flour', 'quantity': '2 cups', 'grocery_item': 'flour', 'pantry_staple': True}])
+        Recipe.objects.create(household=self.home, name='Planner soup', ingredients=[])
+        known = {r['name']: r for r in json.loads(planner._household_context(self.home))['known_recipes']}
+        self.assertEqual(known['Pancakes']['meal_types'], ['breakfast'])
+        self.assertTrue(known['Pancakes']['added_by_household'])
+        self.assertEqual(known['Planner soup']['meal_types'], ['dinner'])
+        self.assertNotIn('added_by_household', known['Planner soup'])
+
+
+class ImporterTests(TestCase):
+    def test_page_text_keeps_recipe_data_and_drops_scripts(self):
+        html = """<html><head><title>Best Stew</title>
+            <script type="application/ld+json">{"@type": "Recipe", "name": "Stew"}</script>
+            <script>var tracking = 1;</script></head>
+            <body><nav>Home | About</nav><h1>Stew</h1><p>Brown the pork.<br>Simmer.</p><img src="x.png">
+            <footer>(c) 2026</footer></body></html>"""
+        text = importer.page_text(html)
+        self.assertIn('Page title: Best Stew', text)
+        self.assertIn('"name": "Stew"', text)
+        self.assertIn('Brown the pork.', text)
+        self.assertIn('Simmer.', text)
+        self.assertNotIn('tracking', text)
+        self.assertNotIn('About', text)
+        self.assertNotIn('(c) 2026', text)
+
+    def test_only_public_web_addresses(self):
+        for url in ('ftp://example.com/x', 'example.com', 'http://127.0.0.1/', 'http://192.168.1.10/recipe'):
+            with self.assertRaises(importer.ImportFailed):
+                importer.check_url(url)
+
+    def test_draft_instructions_are_numbered(self):
+        self.assertEqual(recipe_draft(steps=['Brown it. ', '', 'Simmer  it.']).instructions,
+                         '1. Brown it.\n2. Simmer it.')
+
+    def test_real_sdk_request(self):
+        import anthropic
+        import httpx2
+
+        seen = {}
+
+        def handler(request):
+            seen['body'] = json.loads(request.content)
+            return httpx2.Response(200, json={
+                'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': 'claude-opus-5-5',
+                'content': [{'type': 'text', 'text': recipe_draft().model_dump_json()}],
+                'stop_reason': 'end_turn', 'stop_sequence': None,
+                'usage': {'input_tokens': 1, 'output_tokens': 1},
+            })
+
+        client = anthropic.Anthropic(api_key='test', http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+        with mock.patch('meals.importer._client', return_value=client):
+            draft = importer.from_text('Green chile stew: 2 lb pork...')
+        self.assertEqual(draft.name, 'Green chile stew')
+        self.assertEqual(draft.ingredients[0].grocery_item, 'pork shoulder')
+        self.assertEqual(seen['body']['output_config']['format']['type'], 'json_schema')
+        self.assertIn('Green chile stew: 2 lb pork', seen['body']['messages'][0]['content'][0]['text'])
+
+    def test_no_recipe_found(self):
+        response = mock.Mock(stop_reason='end_turn', parsed_output=recipe_draft(found=False, problem='Just a menu.'))
+        client = mock.Mock()
+        client.beta.messages.parse.return_value = response
+        with mock.patch('meals.importer._client', return_value=client), \
+                self.assertRaisesMessage(importer.ImportFailed, 'Just a menu.'):
+            importer.from_text('Monday: tacos')

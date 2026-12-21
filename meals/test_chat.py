@@ -82,6 +82,32 @@ class ChatActionTests(TestCase):
         self.chili.refresh_from_db()
         self.assertEqual((self.chili.total_minutes, self.chili.ingredients), (40, [ONION, SALT]))
 
+    def test_add_recipe_and_undo_removes_it(self, *_):
+        action = self.tools.propose('add_recipe', {
+            'name': 'Grandma\'s pancakes', 'meal_types': ['breakfast'], 'servings': 4, 'total_minutes': 20,
+            'ingredients': [{'name': 'flour', 'quantity': '2 cups', 'grocery_item': 'flour', 'pantry_staple': True}],
+            'instructions': '1. Whisk 2 cups flour.\n2. Fry.',
+        })
+        card = action.to_card()
+        self.assertEqual(card['summary'], 'Add “Grandma\'s pancakes” to the recipes')
+        self.assertIn('Good for: breakfast', card['lines'])
+        self.assertIn('+ 2 cups flour', card['lines'])
+        self.assertFalse(Recipe.objects.filter(name='Grandma\'s pancakes').exists(), 'nothing before the confirm')
+
+        self.assertEqual(self.confirm(action).json()['action']['status'], 'done')
+        recipe = Recipe.objects.get(name='Grandma\'s pancakes')
+        self.assertEqual((recipe.household, recipe.added_by, recipe.meal_types), (self.home, self.user, ['breakfast']))
+
+        self.assertEqual(self.undo(action).json()['action']['status'], 'undone')
+        self.assertFalse(Recipe.objects.filter(pk=recipe.pk).exists())
+
+    def test_add_recipe_needs_ingredients(self, *_):
+        with self.assertRaises(chat.ToolInputError):
+            self.tools.propose('add_recipe', {'name': 'Air', 'meal_types': [], 'ingredients': [], 'instructions': ''})
+        with self.assertRaises(chat.ToolInputError):
+            self.tools.propose('add_recipe', {'name': 'Toast', 'meal_types': ['brunch'], 'instructions': '',
+                                              'ingredients': [ONION]})
+
     def test_proposals_are_limited_to_the_household(self, *_):
         stranger = Recipe.objects.create(household=self.other_home, name='Secret soup')
         with self.assertRaises(chat.ToolInputError):
@@ -357,5 +383,5 @@ class ChatEndpointTests(TestCase):
         self.assertEqual(out, [{'type': 'text', 'text': 'Chili on Monday.'}, {'type': 'done'}])
         self.assertEqual(seen['body']['model'], 'claude-opus-5-5')
         self.assertTrue(all(t['eager_input_streaming'] for t in seen['body']['tools']))
-        self.assertEqual(len(seen['body']['tools']), 20)
+        self.assertEqual(len(seen['body']['tools']), 21)
         self.assertIn('server-side-fallback-2026-07-01', seen['beta'])

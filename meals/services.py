@@ -246,7 +246,8 @@ def replace_with_recipe(meal: PlannedMeal, recipe: Recipe, user) -> PlannedMeal:
     return _swap(meal, recipe, f'Picked by {user.first_name or user.username}', user, 'picked a different recipe')
 
 
-RECIPE_FIELDS = ('name', 'summary', 'cuisine', 'total_minutes', 'servings', 'ingredients', 'instructions')
+RECIPE_FIELDS = ('name', 'summary', 'cuisine', 'total_minutes', 'servings', 'ingredients', 'instructions', 'meal_types',
+                 'source_url')
 MAX_INGREDIENTS = 60
 
 
@@ -292,7 +293,30 @@ def clean_recipe_fields(fields: dict) -> dict:
             if not isinstance(value, list) or not value or len(value) > MAX_INGREDIENTS:
                 raise ValueError(f'ingredients must be a list of 1 to {MAX_INGREDIENTS} ingredients.')
             cleaned[key] = [_clean_ingredient(i) for i in value]
+        elif key == 'meal_types':
+            order = [k for k, _ in MEAL_TYPES]
+            if not isinstance(value, list) or any(v not in order for v in value):
+                raise ValueError(f'meal_types must be a list of {", ".join(order)}.')
+            cleaned[key] = sorted(set(value), key=order.index)
+        elif key == 'source_url':
+            value = (value or '').strip() if isinstance(value, str) or value is None else value
+            if not isinstance(value, str) or len(value) > 1000 or value and not re.match(r'https?://\S+$', value):
+                raise ValueError('The source link must be a web address starting with http:// or https://.')
+            cleaned[key] = value
     return cleaned
+
+
+def create_recipe(household: Household, user, photo_query: str = '', **fields) -> Recipe:
+    """Add a recipe a member typed in or imported (recipes/new/) to `household`'s library. It needs a name and
+    at least one ingredient; see clean_recipe_fields for the rest. A stock photo is looked up (by `photo_query`,
+    then the name) after it's saved."""
+    if not fields.get('name') or not fields.get('ingredients'):
+        raise ValueError('A recipe needs a name and at least one ingredient.')
+    recipe = Recipe(household=household, added_by=user, photo_query=' '.join(photo_query.split())[:100],
+                    **clean_recipe_fields(fields))
+    recipe.save()
+    photos.fetch_missing_photos_soon()
+    return recipe
 
 
 def update_recipe(recipe: Recipe, **fields) -> Recipe:
