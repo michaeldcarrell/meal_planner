@@ -1,0 +1,26 @@
+<div class="offcanvas offcanvas-bottom app-sheet" tabindex="-1" id="tags-{{ sheet_id }}" aria-labelledby="tags-{{ sheet_id }}-label">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="offcanvas-header pb-2">
+        <div class="min-w-0">
+            <p class="eyebrow">Tag {{ meal.date|date:"l" }}{% if meal.meal_type != 'dinner' %} {{ meal.get_meal_type_display|lower }}{% endif %}</p>
+            <h2 class="offcanvas-title fs-5 fw-semibold text-truncate" id="tags-{{ sheet_id }}-label">{{ meal.recipe.name }}</h2>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body pt-0">
+        <form method="post" action="{% url 'set_meal_tags' meal.pk %}" class="d-grid gap-2">{% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}{% if anchor %}#meal-{{ meal.pk }}{% endif %}">
+            {% if meal.tag_options %}
+            <div class="chips" role="group" aria-label="Tags">
+                {% for tag, on in meal.tag_options %}
+                <label class="chip"><input type="checkbox" name="tag" value="{{ tag }}" {% if on %}checked{% endif %}><span>{{ tag }}</span></label>
+                {% endfor %}
+            </div>
+            {% endif %}
+            <label class="form-label small text-body-secondary mb-0 mt-2" for="tags-{{ sheet_id }}-new">New tags (comma-separated)</label>
+            <input id="tags-{{ sheet_id }}-new" name="new_tags" class="form-control" maxlength="300" autocomplete="off" placeholder="e.g. guests, make extra, eat early">
+            <button type="submit" class="btn btn-primary mt-2">Save tags</button>
+        </form>
+        <p class="small text-body-secondary mt-3 mb-0">Tags are for this week only; they don't follow the recipe to other weeks.</p>
+    </div>
+</div>

@@ -77,8 +77,12 @@ def generate_week(household: Household, week_start: date | None = None, regenera
 
     _claim_generation(plan)
     try:
+        # A slot's tags are about that day (guests, eating out early), not the recipe, so a re-pick keeps them.
+        kept_tags = {}
         if regenerate:
             for meal in plan.meals.filter(locked=False):
+                if meal.tags:
+                    kept_tags[meal.slot] = meal.tags
                 _remove_meal(meal)
         existing = {m.slot: m for m in plan.meals.select_related('recipe')}
         locked = {slot: m.recipe for slot, m in existing.items()}
@@ -87,12 +91,12 @@ def generate_week(household: Household, week_start: date | None = None, regenera
 
         choices = planner.choose_week(household, slots, locked)
         with transaction.atomic():
-            new_meals = [
-                PlannedMeal.objects.create(
-                    plan=plan, date=date.fromisoformat(c.date), meal_type=c.meal_type,
-                    recipe=planner.resolve_recipe(household, c), why=c.why[:300])
-                for c in choices
-            ]
+            new_meals = []
+            for c in choices:
+                day = date.fromisoformat(c.date)
+                new_meals.append(PlannedMeal.objects.create(
+                    plan=plan, date=day, meal_type=c.meal_type, recipe=planner.resolve_recipe(household, c),
+                    why=c.why[:300], tags=kept_tags.get((day, c.meal_type), [])))
         _sync_calendar(new_meals)
         photos.fetch_missing_photos_soon()
         return plan
@@ -156,7 +160,7 @@ def move_meal(meal: PlannedMeal, day: date) -> PlannedMeal:
     if other:
         # Trade what's planned rather than the dates, so each row keeps its (date, meal_type) slot
         # and the unique constraint holds throughout.
-        fields = ['recipe', 'why', 'locked', 'calendar_event_id', 'servings']
+        fields = ['recipe', 'why', 'locked', 'calendar_event_id', 'servings', 'tags']
         for field in fields:
             mine, theirs = getattr(meal, field), getattr(other, field)
             setattr(meal, field, theirs)
@@ -213,6 +217,42 @@ def set_servings(meal: PlannedMeal, servings: int | None) -> PlannedMeal:
     meal.save(update_fields=['servings'])
     _sync_calendar([meal])
     return meal
+
+
+def clean_tags(tags) -> list[str]:
+    """Tidy a list of tags: whitespace collapsed, blanks and repeats (ignoring case) dropped, each cut to
+    MAX_TAG_LENGTH. Raises ValueError past MAX_TAGS."""
+    cleaned, seen = [], set()
+    for tag in tags or []:
+        tag = ' '.join(str(tag).split())[:PlannedMeal.MAX_TAG_LENGTH].strip()
+        if tag and tag.casefold() not in seen:
+            seen.add(tag.casefold())
+            cleaned.append(tag)
+    if len(cleaned) > PlannedMeal.MAX_TAGS:
+        raise ValueError(f'A meal can have at most {PlannedMeal.MAX_TAGS} tags.')
+    return cleaned
+
+
+def set_tags(meal: PlannedMeal, tags) -> PlannedMeal:
+    """Replace this meal's tags. They belong to this week's meal only: other weeks, and the recipe, don't get them."""
+    meal.tags = clean_tags(tags)
+    meal.save(update_fields=['tags'])
+    return meal
+
+
+def recent_tags(household: Household, limit: int = 12) -> list[str]:
+    """Tags the household has used lately, newest first, offered as quick picks (never applied by themselves)."""
+    found, seen = [], set()
+    rows = (PlannedMeal.objects.filter(plan__household=household).exclude(tags=[])
+            .order_by('-date').values_list('tags', flat=True)[:200])
+    for tags in rows:
+        for tag in tags or []:
+            if tag.casefold() not in seen:
+                seen.add(tag.casefold())
+                found.append(tag)
+                if len(found) == limit:
+                    return found
+    return found
 
 
 def _remove_meal(meal: PlannedMeal):
