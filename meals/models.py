@@ -389,8 +389,13 @@ class PlannedMeal(models.Model):
     calendar_event_id = models.CharField(max_length=255, blank=True)
     servings = models.PositiveSmallIntegerField(
         null=True, blank=True, help_text='Servings to cook this time; blank means what the recipe makes.')
+    tags = models.JSONField(
+        default=list, blank=True,
+        help_text="This week's labels for the meal (e.g. guests, leftovers). Not copied to other weeks.")
 
     MAX_SERVINGS = 24
+    MAX_TAGS = 8
+    MAX_TAG_LENGTH = 30
 
     class Meta:
         ordering = ['date', Case(*(When(meal_type=key, then=Value(i)) for i, (key, _) in enumerate(MEAL_TYPES)))]

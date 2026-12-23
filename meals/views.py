@@ -193,7 +193,9 @@ class PlanView(HouseholdMixin, View):
             meal.votes = list(meal.recipe.ratings.select_related('user'))
         library = _library(request.household)
         by_week = {start: meals, **_meals_by_week(request.household, _move_weeks_for(start))}
+        recent_tags = services.recent_tags(request.household)
         for meal in meals:
+            meal.tag_options = _tag_options(meal, recent_tags)
             meal.swap_recipes = _recipe_groups(library, exclude_pk=meal.recipe_id)
             meal.move_options = _move_options(meal, by_week)
         ordered = services.ordered_meal_ids(services.grocery_list(plan)) if plan and plan.cart_pushes.exists() else set()
@@ -255,6 +257,7 @@ class MealDetail(HouseholdMixin, View):
         meal = _meal_or_404(request, pk, follow=True)
         own = meal.plan.week_start
         meal.move_options = _move_options(meal, _meals_by_week(request.household, [own, *_move_weeks_for(own)]))
+        meal.tag_options = _tag_options(meal, services.recent_tags(request.household))
         return render(request, 'meals/meal_detail.html', {
             'meal': meal,
             'recipe': meal.recipe,
@@ -262,6 +265,12 @@ class MealDetail(HouseholdMixin, View):
             'votes': meal.recipe.ratings.select_related('user'),
             'swap_recipes': _recipe_groups(_library(request.household), exclude_pk=meal.recipe_id),
         })
+
+
+def _tag_options(meal, recent: list[str]) -> list[tuple[str, bool]]:
+    """(tag, on) pairs for the tag sheet: the meal's own tags, then recent ones it doesn't have."""
+    mine = {t.casefold() for t in meal.tags}
+    return [(t, True) for t in meal.tags] + [(t, False) for t in recent if t.casefold() not in mine]
 
 
 def _back(request, fallback):
@@ -361,6 +370,18 @@ class SetServings(HouseholdMixin, View):
             services.set_servings(meal, int(value) if value else None)
         except ValueError:
             return HttpResponseBadRequest()
+        return _back(request, f'/meals/{meal.pk}/')
+
+
+class SetMealTags(HouseholdMixin, View):
+    """Replace a meal's tags with the ticked ones (`tag`, repeated) plus any typed in `new_tags` (comma-separated)."""
+    def post(self, request, pk):
+        meal = _meal_or_404(request, pk)
+        tags = request.POST.getlist('tag') + request.POST.get('new_tags', '').split(',')
+        try:
+            services.set_tags(meal, tags)
+        except ValueError as e:
+            messages.error(request, str(e))
         return _back(request, f'/meals/{meal.pk}/')
 
 

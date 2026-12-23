@@ -191,6 +191,11 @@ class ActionTools:
             tool('set_meal_locked',
                  'Propose locking a meal (kept when the week is re-planned) or unlocking it.',
                  {'meal_id': {'type': 'integer'}, 'locked': {'type': 'boolean'}}, ['meal_id', 'locked']),
+            tool('set_meal_tags',
+                 'Propose replacing one planned meal\'s tags (this week only; other weeks don\'t get them). Send the '
+                 'whole new list: [] clears them.',
+                 {'meal_id': {'type': 'integer'}, 'tags': {'type': 'array', 'items': {'type': 'string'}}},
+                 ['meal_id', 'tags']),
             tool('plan_week',
                  'Propose planning a week: fill its empty scheduled meals, or with replan, re-pick every unlocked '
                  'meal (locked ones stay). Claude picks the meals; it takes a minute or two.',
@@ -234,7 +239,7 @@ class ActionTools:
 
     NAMES = frozenset({
         'edit_recipe', 'add_recipe', 'set_recipe_archived', 'rate_recipe', 'add_meal', 'remove_meal', 'move_meal', 'replace_meal',
-        'set_meal_servings', 'set_meal_locked', 'plan_week', 'email_plan', 'set_pantry_items', 'add_to_cart',
+        'set_meal_servings', 'set_meal_locked', 'set_meal_tags', 'plan_week', 'email_plan', 'set_pantry_items', 'add_to_cart',
         'update_preferences', 'rename_household',
     })
 
@@ -465,6 +470,24 @@ class ActionTools:
             'lines': ['It stays when the week is re-planned.' if locked else 'Re-planning the week can replace it.'],
             'link': {'href': f'/plan/{meal.plan.week_start.isoformat()}/', 'label': 'Open week'},
             'operation': _op('set_locked', meal_id=meal.pk, locked=locked),
+        }
+
+    def _plan_set_meal_tags(self, meal_id=None, tags=None):
+        meal = self.lookup.meal(meal_id)
+        if not isinstance(tags, list):
+            raise ToolInputError('tags must be a list of strings')
+        try:
+            tags = services.clean_tags(tags)
+        except ValueError as e:
+            raise ToolInputError(str(e))
+        if tags == meal.tags:
+            raise ToolInputError('that meal already has those tags')
+        return {
+            'summary': (f'Tag {_quoted(meal.recipe.name)} ({meal_label(meal)})' if tags
+                        else f'Clear the tags on {_quoted(meal.recipe.name)} ({meal_label(meal)})'),
+            'lines': [f'Tags: {", ".join(meal.tags) or "none"} → {", ".join(tags) or "none"}. This week only.'],
+            'link': {'href': f'/meals/{meal.pk}/', 'label': 'Open meal'},
+            'operation': _op('set_tags', meal_id=meal.pk, tags=tags),
         }
 
     def _plan_plan_week(self, week_start=None, replan=False):
@@ -805,18 +828,18 @@ class Operations:
         meal = self._meal(meal_id)
         plan = meal.plan
         restore = _op('restore_meal', plan_id=plan.pk, date=meal.date.isoformat(), meal_type=meal.meal_type,
-                      recipe_id=meal.recipe_id, why=meal.why, locked=meal.locked, servings=meal.servings,
+                      recipe_id=meal.recipe_id, why=meal.why, locked=meal.locked, servings=meal.servings, tags=meal.tags,
                       override=(plan.slot_overrides or {}).get(plan.slot_key(meal.date, meal.meal_type)))
         services.remove_meal(meal)
         return {'message': f'Removed {meal.recipe.name} from {meal_label(meal)}.', 'undo': [restore]}
 
-    def op_restore_meal(self, plan_id, date, meal_type, recipe_id, why, locked, servings, override):
+    def op_restore_meal(self, plan_id, date, meal_type, recipe_id, why, locked, servings, override, tags=()):
         plan = self._plan(plan_id)
         day = parse_date(date)
         if plan.meals.filter(date=day, meal_type=meal_type).exists():
             raise ActionFailed(f'Something else is planned for that {meal_type} now.')
         meal = PlannedMeal.objects.create(plan=plan, date=day, meal_type=meal_type, recipe=self._recipe(recipe_id),
-                                          why=why, locked=locked, servings=servings)
+                                          why=why, locked=locked, servings=servings, tags=list(tags))
         self._restore_override(plan, day, meal_type, override)
         services._sync_calendar([meal])
         return {'message': 'Meal put back.', 'undo': None}
@@ -895,6 +918,16 @@ class Operations:
         meal.save(update_fields=['locked'])
         return {'message': 'Locked.' if locked else 'Unlocked.', 'undo': [_op('set_locked', meal_id=meal.pk,
                                                                               locked=was)]}
+
+    def op_set_tags(self, meal_id, tags):
+        meal = self._meal(meal_id)
+        was = list(meal.tags)
+        try:
+            services.set_tags(meal, tags)
+        except ValueError as e:
+            raise ActionFailed(str(e))
+        return {'message': f'Tags: {", ".join(meal.tags)}.' if meal.tags else 'Tags cleared.',
+                'undo': [_op('set_tags', meal_id=meal.pk, tags=was)]}
 
     # weeks
 

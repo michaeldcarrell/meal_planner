@@ -8,7 +8,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from meals import chat, chat_actions
+from meals import chat, chat_actions, services
 from meals.models import (
     ChatAction, ChatSession, HouseholdSettings, MealPlan, MealSwap, MemberPreferences, PlannedMeal, Rating, Recipe,
     week_start_for,
@@ -143,6 +143,27 @@ class ChatActionTests(TestCase):
             self.assertEqual(self.client.get('/chat/').status_code, 404)
             self.assertNotContains(self.client.get(f'/plan/{self.week}/'), 'chat-panel')
         self.assertContains(self.client.get(f'/plan/{self.week}/'), 'chat-panel')
+
+    def test_tag_meal_and_undo(self, *_):
+        action = self.tools.propose('set_meal_tags', {'meal_id': self.monday.pk, 'tags': ['Guests', ' guests ']})
+        self.assertIn('none → Guests', action.to_card()['lines'][0])
+        self.confirm(action)
+        self.monday.refresh_from_db()
+        self.assertEqual(self.monday.tags, ['Guests'])
+        with self.assertRaises(chat.ToolInputError):
+            self.tools.propose('set_meal_tags', {'meal_id': self.monday.pk, 'tags': ['Guests']})
+        self.assertEqual(chat.HouseholdTools(self.home, self.user).get_week(self.week.isoformat())['meals'][0]['tags'],
+                         ['Guests'])
+        self.undo(action)
+        self.monday.refresh_from_db()
+        self.assertEqual(self.monday.tags, [])
+
+    def test_removed_meal_comes_back_with_its_tags(self, *_):
+        services.set_tags(self.monday, ['guests'])
+        action = self.tools.propose('remove_meal', {'meal_id': self.monday.pk})
+        self.confirm(action)
+        self.undo(action)
+        self.assertEqual(self.plan.meals.get(date=self.monday.date).tags, ['guests'])
 
     def test_remove_meal_and_undo(self, move, delete, sync):
         action = self.tools.propose('remove_meal', {'meal_id': self.monday.pk})
@@ -383,5 +404,5 @@ class ChatEndpointTests(TestCase):
         self.assertEqual(out, [{'type': 'text', 'text': 'Chili on Monday.'}, {'type': 'done'}])
         self.assertEqual(seen['body']['model'], 'claude-opus-5-5')
         self.assertTrue(all(t['eager_input_streaming'] for t in seen['body']['tools']))
-        self.assertEqual(len(seen['body']['tools']), 21)
+        self.assertEqual(len(seen['body']['tools']), 22)
         self.assertIn('server-side-fallback-2026-07-01', seen['beta'])

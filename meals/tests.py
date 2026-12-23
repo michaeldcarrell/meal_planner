@@ -242,6 +242,44 @@ class PlanServiceTests(TestCase):
 
     @mock.patch('meals.calendar_sync.move_meal_event')
     @mock.patch('meals.planner.choose_week', side_effect=fake_choose_week)
+    def test_meal_tags_stay_in_their_week(self, choose, move_event, delete_event, sync):
+        plan = services.generate_week(self.home, SUNDAY)
+        monday = plan.meals.get(date=date(2026, 10, 26))
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(f'/plan/{SUNDAY}/'), f'aria-label="Tag {monday.recipe.name}"')
+        response = self.client.post(f'/meals/{monday.pk}/tags/', {
+            'new_tags': ' Guests ,  make   extra, guests,,', 'next': f'/plan/{SUNDAY}/#meal-{monday.pk}'})
+        self.assertRedirects(response, f'/plan/{SUNDAY}/#meal-{monday.pk}', fetch_redirect_response=False)
+        monday.refresh_from_db()
+        self.assertEqual(monday.tags, ['Guests', 'make extra'])
+        self.assertContains(self.client.get(f'/plan/{SUNDAY}/'), '<span class="meal-tag">make extra</span>')
+
+        # Unticking one drops it; too many is refused and changes nothing.
+        self.client.post(f'/meals/{monday.pk}/tags/', {'tag': ['make extra']})
+        monday.refresh_from_db()
+        self.assertEqual(monday.tags, ['make extra'])
+        self.client.post(f'/meals/{monday.pk}/tags/', {'new_tags': ','.join(f't{i}' for i in range(9))})
+        monday.refresh_from_db()
+        self.assertEqual(monday.tags, ['make extra'])
+
+        # Re-picking the day keeps its tags; trading days carries them with the meal.
+        services.generate_week(self.home, SUNDAY, regenerate=True)
+        monday = plan.meals.get(date=date(2026, 10, 26))
+        self.assertEqual(monday.tags, ['make extra'])
+        services.move_meal(monday, date(2026, 10, 27))
+        self.assertEqual(plan.meals.get(date=date(2026, 10, 27)).tags, ['make extra'])
+        self.assertEqual(plan.meals.get(date=date(2026, 10, 26)).tags, [])
+
+        # The next week's meals, even of the same recipe, start untagged; past tags are only offered.
+        next_plan = services.generate_week(self.home, SUNDAY + timedelta(days=7))
+        self.assertTrue(next_plan.meals.exists())
+        self.assertFalse(any(m.tags for m in next_plan.meals.all()))
+        page = self.client.get(f'/meals/{next_plan.meals.first().pk}/')
+        self.assertContains(page, 'value="make extra" >')
+        self.assertContains(page, '+ Add a tag')
+
+    @mock.patch('meals.calendar_sync.move_meal_event')
+    @mock.patch('meals.planner.choose_week', side_effect=fake_choose_week)
     def test_move_a_leftover_meal_into_another_week(self, choose, move_event, delete_event, sync):
         """Last week's uncooked Friday dinner replaces next Monday's."""
         this_week = week_start_for(timezone.localdate())

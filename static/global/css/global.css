@@ -646,6 +646,24 @@ body {
     color: var(--mp-accent);
 }
 
+/* A household's own label on one week's meal (guests, leftovers…), set from the tag sheet. */
+.meal-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.meal-tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--mp-accent-soft);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--mp-ink);
+    white-space: nowrap;
+}
+
 /* A simple name + meta row (recipes, groceries, last cart fill). */
 .list-row {
     display: flex;
